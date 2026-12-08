@@ -379,7 +379,19 @@ export class GradesChatModal {
     this.pendingExtraction = extraction;
     this.history.push({ role: 'model', text: JSON.stringify(extraction) });
 
-    const totalWeight = Math.round(extraction.items.reduce((s, it) => s + it.weight, 0) * 10) / 10;
+    // Compute effective total weight respecting block weightCap and excluding bonus items
+    const groupedWeights = new Map<string, number>();
+    for (const it of extraction.items) {
+      if (it.isBonus) continue;
+      const cat = it.category || 'General';
+      groupedWeights.set(cat, (groupedWeights.get(cat) || 0) + it.weight);
+    }
+    let effectiveTotalWeight = 0;
+    for (const [cat, sum] of groupedWeights.entries()) {
+      const cap = extraction.blockRules?.[cat]?.weightCap;
+      effectiveTotalWeight += typeof cap === 'number' && cap > 0 ? cap : sum;
+    }
+    const totalWeight = Math.round(effectiveTotalWeight * 10) / 10;
     const isSum100 = Math.abs(totalWeight - 100) < 0.05;
 
     const itemsHtml = extraction.items
@@ -399,6 +411,11 @@ export class GradesChatModal {
               <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                 <span class="cg-pill cg-pill-neutral" style="font-size: 10.5px; padding: 1px 6px;">${it.type}</span>
                 <span style="font-weight: 500; color: var(--cg-text);">${escapeHtml(it.name)}</span>
+                ${
+                  it.isBonus
+                    ? `<span class="cg-pill cg-pill-sim" style="font-size: 10.5px; padding: 1px 6px;">Bonus${typeof it.bonusConditionMinScore === 'number' ? ` (req. ≥ ${it.bonusConditionMinScore.toFixed(1)} en ${escapeHtml(it.bonusConditionScope || it.category || 'el bloque')})` : ''}</span>`
+                    : ''
+                }
                 ${
                   typeof it.minGradeRequired === 'number'
                     ? `<span class="cg-pill cg-pill-warn" style="font-size: 10.5px; padding: 1px 6px;">Mín. ${it.minGradeRequired.toFixed(1)}</span>`
@@ -483,6 +500,12 @@ export class GradesChatModal {
       weight: it.weight,
       grade: it.grade !== undefined && it.grade !== null ? it.grade : null,
       minGradeRequired: it.minGradeRequired !== undefined && it.minGradeRequired !== null ? it.minGradeRequired : undefined,
+      isBonus: it.isBonus ? true : undefined,
+      bonusConditionMinScore:
+        it.bonusConditionMinScore !== undefined && it.bonusConditionMinScore !== null
+          ? it.bonusConditionMinScore
+          : undefined,
+      bonusConditionScope: it.bonusConditionScope || undefined,
       dateHint: it.dateHint || undefined,
       category: it.category || undefined,
       subcategory: it.subcategory || undefined
@@ -499,6 +522,7 @@ export class GradesChatModal {
       credits: this.existingConfig?.credits || this.currentCredits,
       minFinalGradeRequired: this.pendingExtraction.minFinalGradeRequired || undefined,
       blockCutoffs: this.pendingExtraction.blockCutoffs || undefined,
+      blockRules: this.pendingExtraction.blockRules || undefined,
       items: finalItems,
       updatedAt: Date.now()
     };

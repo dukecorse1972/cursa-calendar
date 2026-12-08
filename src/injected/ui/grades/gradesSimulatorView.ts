@@ -16,6 +16,7 @@ import {
   calculateScenarioSimulation,
   calculateTargetRequiredGrade,
   calculateTermSummary,
+  evaluateBonusItemStatus,
   groupGradeItems,
   normalizeWeightsTo100,
   GradeGroup,
@@ -46,7 +47,7 @@ export class GradesSimulatorView {
   private containerEl: HTMLElement | null = null;
   private activeSubject: string = '';
   private currentConfig: SubjectGradesConfig | null = null;
-  private currentTarget: number = 5.0;
+  private customTarget: number = 8.5;
   private fallbackSimScore: number = 5.0;
   private simulatedGrades: SimulatedGradesMap = {};
   private simInputModeIds: Set<string> = new Set();
@@ -373,22 +374,45 @@ export class GradesSimulatorView {
     const config = this.currentConfig;
     const subjColor = adapter.findSubjectColor(this.activeSubject, colorMap);
 
-    const acc = calculateAccumulatedScore(config.items);
-    const targetCalc = calculateTargetRequiredGrade(
+    const acc = calculateAccumulatedScore(config.items, config.blockRules);
+    const target5 = calculateTargetRequiredGrade(
       config.items,
-      this.currentTarget,
+      5.0,
       config.minFinalGradeRequired,
-      config.blockCutoffs
+      config.blockCutoffs,
+      config.blockRules
+    );
+    const target7 = calculateTargetRequiredGrade(
+      config.items,
+      7.0,
+      config.minFinalGradeRequired,
+      config.blockCutoffs,
+      config.blockRules
+    );
+    const target9 = calculateTargetRequiredGrade(
+      config.items,
+      9.0,
+      config.minFinalGradeRequired,
+      config.blockCutoffs,
+      config.blockRules
+    );
+    const targetCustom = calculateTargetRequiredGrade(
+      config.items,
+      this.customTarget,
+      config.minFinalGradeRequired,
+      config.blockCutoffs,
+      config.blockRules
     );
     const simResult = calculateScenarioSimulation(
       config.items,
       this.simulatedGrades,
       this.fallbackSimScore,
       config.minFinalGradeRequired,
-      config.blockCutoffs
+      config.blockCutoffs,
+      config.blockRules
     );
 
-    const groups = groupGradeItems(config.items, config.blockCutoffs);
+    const groups = groupGradeItems(config.items, config.blockCutoffs, config.blockRules);
     if (this.expandedGroups.size === 0 && groups.length > 0) {
       groups.forEach((g) => this.expandedGroups.add(g.id));
     }
@@ -396,13 +420,12 @@ export class GradesSimulatorView {
     const isSum100 = Math.abs(acc.totalWeight - 100) < 0.05;
 
     return `
-      ${this.renderSubjectHeader(config, subjColor, acc, targetCalc)}
+      ${this.renderSubjectHeader(config, subjColor, acc, target5)}
       ${this.pendingDeleteConfirm ? this.renderDeleteConfirmBar(config.subjectName) : ''}
 
-      <div class="cg-kpi-grid" id="cg-kpi-grid">
-        ${this.renderProgressCard(acc, groups)}
-        ${this.renderTargetCard(targetCalc)}
-        ${this.renderScenarioCard(simResult)}
+      <div class="cg-cockpit-grid" id="cg-cockpit-grid">
+        ${this.renderCockpitRangeCard(acc, simResult, target5, target7, target9, targetCustom)}
+        ${this.renderCockpitConsoleCard(acc, simResult, target5, target7)}
       </div>
 
       <div id="cg-cutoffs-strip-container">
@@ -500,122 +523,171 @@ export class GradesSimulatorView {
     `;
   }
 
-  private renderProgressCard(
-    acc: ReturnType<typeof calculateAccumulatedScore>,
-    groups: GradeGroup[]
+  private renderMetaCell(
+    label: string,
+    calc: ReturnType<typeof calculateTargetRequiredGrade>,
+    isCustom: boolean = false
   ): string {
-    const segmentsHtml = groups
-      .map((g, i) => {
-        const pct = Math.min(100, Math.max(0, g.accumulatedPoints * 10));
-        const color = BLOCK_SEGMENT_COLORS[i % BLOCK_SEGMENT_COLORS.length];
-        return `<div class="cg-progress-seg" style="width: ${pct}%; background: ${color};" title="${escapeHtml(g.name)}: +${g.accumulatedPoints.toFixed(2)} pts"></div>`;
-      })
-      .join('');
+    const isAchieved =
+      calc.isPossible &&
+      (calc.remainingWeightTotal === 0
+        ? calc.accumulatedPoints >= calc.targetGrade
+        : calc.requiredFinalGrade === 0 && !calc.isCutoffTriggered);
 
-    return `
-      <div class="cg-card" id="cg-card-progress">
-        <div class="cg-card-top">
-          <span class="cg-card-label">${GRADES_ICONS.layers(14)} Estado actual</span>
-          <span class="cg-pill cg-pill-neutral cg-num">${acc.gradedWeight}% evaluado</span>
-        </div>
+    const cellClasses = ['cg-meta-cell'];
+    if (!calc.isPossible) cellClasses.push('impossible');
+    else if (isAchieved) cellClasses.push('achieved');
+    else if (calc.isCutoffTriggered) cellClasses.push('blocked');
+    if (calc.isPossible && calc.remainingWeightTotal > 0 && !isCustom) cellClasses.push('clickable', 'cursa-meta-preset-cell');
 
-        <div>
-          <div class="cg-big-value">
-            <span style="color: var(--cg-accent);">${acc.accumulatedPoints.toFixed(2)}</span>
-            <span class="cg-big-unit">/ 10 pts asegurados</span>
-          </div>
-          <div class="cg-meta-row" style="margin-top: 6px;">
-            <span>Media evaluada: <strong class="cg-num">${acc.currentAverage !== null ? acc.currentAverage.toFixed(2) : '—'}</strong></span>
-            <span>Máx. alcanzable: <strong class="cg-num">${acc.maxPossibleGrade.toFixed(2)}</strong></span>
-          </div>
-        </div>
-
-        <div>
-          <div class="cg-progress-track">
-            ${segmentsHtml}
-            <div class="cg-progress-marker" title="Aprobado (5.0)"></div>
-          </div>
-          <div class="cg-meta-row" style="margin-top: 7px; font-size: 11.5px;">
-            <span>${acc.accumulatedPoints >= 5.0 ? 'Umbral de 5.0 superado' : `Faltan ${(5.0 - acc.accumulatedPoints).toFixed(2)} pts para 5.0`}</span>
-            <span>Línea: 5.0</span>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  private renderTargetCard(targetCalc: ReturnType<typeof calculateTargetRequiredGrade>): string {
-    let pillClass = 'cg-pill-success';
-    let pillText = 'Factible';
+    let valueHtml = '';
     let valueColor = 'var(--cg-success)';
-
-    if (!targetCalc.isPossible) {
-      pillClass = 'cg-pill-danger';
-      pillText = 'Inalcanzable';
+    if (!calc.isPossible) {
       valueColor = 'var(--cg-danger)';
-    } else if (targetCalc.requiredFinalGrade > 8.5) {
-      pillClass = 'cg-pill-warn';
-      pillText = 'Muy exigente';
-      valueColor = 'var(--cg-warn)';
-    } else if (targetCalc.requiredFinalGrade > 6.5) {
-      pillClass = 'cg-pill-accent';
-      pillText = 'Exigente';
-      valueColor = 'var(--cg-accent)';
+      valueHtml = `<div class="cg-num" style="font-size: 16px; font-weight: 700; color: ${valueColor};">Imposible</div>`;
+    } else if (isAchieved) {
+      valueColor = 'var(--cg-success)';
+      valueHtml = `<div class="cg-num" style="font-size: 16px; font-weight: 700; color: ${valueColor};">Conseguido</div>`;
+    } else {
+      if (calc.requiredFinalGrade > 8.5) valueColor = 'var(--cg-warn)';
+      else if (calc.requiredFinalGrade > 6.5) valueColor = 'var(--cg-accent)';
+      valueHtml = `<div class="cg-num" style="font-size: 20px; font-weight: 700; color: ${valueColor};">${calc.requiredFinalGrade.toFixed(2)}</div>`;
     }
 
-    const targets = [5.0, 7.0, 9.0];
-    const buttonsHtml = targets
-      .map(
-        (t) =>
-          `<button type="button" class="cg-seg-btn cursa-target-btn ${this.currentTarget === t ? 'active' : ''}" data-target="${t.toFixed(1)}">${t.toFixed(1)}</button>`
-      )
-      .join('');
+    let detailText = `${calc.remainingWeightTotal}% restante`;
+    let detailColor = 'var(--cg-muted)';
+    if (!calc.isPossible) {
+      detailText = calc.bottleneckReason || `Máx. ${calc.maxPossibleGrade?.toFixed(2) ?? '10.00'}`;
+      detailColor = 'var(--cg-danger)';
+    } else if (isAchieved) {
+      detailText = 'Ya asegurado';
+      detailColor = 'var(--cg-success)';
+    } else if (calc.isCutoffTriggered) {
+      detailText = calc.bottleneckReason
+        ? `${calc.bottleneckReason}`
+        : `Corte · pura ${calc.rawRequiredForAverage?.toFixed(2) ?? ''}`;
+      detailColor = 'var(--cg-warn)';
+    } else if (calc.requiredFinalGrade > 8.5) {
+      detailText = 'Muy exigente';
+      detailColor = 'var(--cg-warn)';
+    } else if (calc.requiredFinalGrade > 6.5) {
+      detailText = 'Exigente';
+    } else {
+      detailText = 'Factible';
+    }
+
+    const headerRight = isCustom
+      ? `<input id="cursa-custom-target-input" class="cg-meta-custom-input" type="number" min="0.5" max="10" step="0.5" value="${this.customTarget}" title="Escribe tu meta personalizada (0.5 - 10)" />`
+      : `<strong class="cg-num" style="color: var(--cg-text);">${calc.targetGrade.toFixed(1)}</strong>`;
+
+    const simAttr =
+      calc.isPossible && calc.remainingWeightTotal > 0 && !isCustom
+        ? `data-sim-value="${calc.requiredFinalGrade.toFixed(2)}" title="Clic para simular esta nota (${calc.requiredFinalGrade.toFixed(2)}) en What-If"`
+        : '';
 
     return `
-      <div class="cg-card" id="cg-card-target">
-        <div class="cg-card-top">
-          <span class="cg-card-label">${GRADES_ICONS.target(14)} Meta de nota</span>
-          <div class="cg-seg-group">${buttonsHtml}</div>
+      <div class="${cellClasses.join(' ')}" ${simAttr}>
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11.5px; color: var(--cg-muted);">
+          <span>${escapeHtml(label)}</span>
+          ${headerRight}
         </div>
-
-        <div>
-          <div class="cg-big-value">
-            <span style="color: ${valueColor};">
-              ${targetCalc.remainingWeightTotal === 0 ? targetCalc.accumulatedPoints.toFixed(2) : targetCalc.isPossible ? targetCalc.requiredFinalGrade.toFixed(2) : 'Inalcanzable'}
-            </span>
-            ${
-              targetCalc.remainingWeightTotal > 0 && targetCalc.isPossible
-                ? `<span class="cg-big-unit">en el ${targetCalc.remainingWeightTotal}% restante</span>`
-                : targetCalc.remainingWeightTotal === 0
-                  ? `<span class="cg-big-unit">nota final</span>`
-                  : ''
-            }
-          </div>
-          <div style="font-size: 12px; color: var(--cg-muted); margin-top: 6px;">
-            Para alcanzar un <strong style="color: var(--cg-text);">${this.currentTarget.toFixed(1)}</strong> final
-            ${
-              targetCalc.isCutoffTriggered && typeof targetCalc.rawRequiredForAverage === 'number'
-                ? ` <span style="opacity: 0.85;">(media pura: ${targetCalc.rawRequiredForAverage.toFixed(2)})</span>`
-                : ''
-            }
-          </div>
-        </div>
-
-        <div class="cg-meta-row">
-          <span class="cg-pill ${pillClass}">${pillText}</span>
-          ${
-            targetCalc.bottleneckReason
-              ? `<span style="font-size: 11.5px; color: ${targetCalc.isPossible ? 'var(--cg-warn)' : 'var(--cg-danger)'}; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 65%;" title="${escapeHtml(targetCalc.bottleneckReason)}">${escapeHtml(targetCalc.bottleneckReason)}</span>`
-              : `<span style="font-size: 11.5px;">Sin cortes bloqueantes</span>`
-          }
+        ${valueHtml}
+        <div style="font-size: 11px; color: ${detailColor}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHtml(detailText)}">
+          ${escapeHtml(detailText)}
         </div>
       </div>
     `;
   }
 
-  private renderScenarioCard(sim: ReturnType<typeof calculateScenarioSimulation>): string {
+  private renderCockpitRangeCard(
+    acc: ReturnType<typeof calculateAccumulatedScore>,
+    sim: ReturnType<typeof calculateScenarioSimulation>,
+    target5: ReturnType<typeof calculateTargetRequiredGrade>,
+    target7: ReturnType<typeof calculateTargetRequiredGrade>,
+    target9: ReturnType<typeof calculateTargetRequiredGrade>,
+    targetCustom: ReturnType<typeof calculateTargetRequiredGrade>
+  ): string {
+    const assuredPct = Math.min(100, Math.max(0, acc.accumulatedPoints * 10));
+    const projectedPct = Math.min(100, Math.max(assuredPct, sim.finalGrade * 10));
+    const projectedExtraPct = Math.max(0, projectedPct - assuredPct);
+    const impossiblePct = Math.max(0, Math.min(100, (10 - acc.maxPossibleGrade) * 10));
+    const showAssuredLabel = assuredPct >= 8 && assuredPct <= 42;
+
+    const projColor = sim.isCutoffFailed
+      ? 'var(--cg-danger)'
+      : sim.finalGrade >= 5.0
+        ? 'var(--cg-sim)'
+        : 'var(--cg-danger)';
+
+    return `
+      <div class="cg-card" id="cg-card-cockpit-range">
+        <div class="cg-card-top" style="flex-wrap: wrap;">
+          <span class="cg-card-label">${GRADES_ICONS.target(14)} Rango de nota y objetivos</span>
+          <div style="display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--cg-muted); flex-wrap: wrap;">
+            <span>Evaluado: <strong class="cg-num" style="color: var(--cg-text);">${acc.gradedWeight}%</strong></span>
+            <span>·</span>
+            <span>Media actual: <strong class="cg-num" style="color: var(--cg-text);">${acc.currentAverage !== null ? acc.currentAverage.toFixed(2) : '—'}</strong></span>
+            <span>·</span>
+            <span>Máx. posible: <strong class="cg-num" style="color: var(--cg-text);">${acc.maxPossibleGrade.toFixed(2)}</strong></span>
+          </div>
+        </div>
+
+        <div style="display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap;">
+          <div class="cg-big-value">
+            <span style="color: var(--cg-accent);">${acc.accumulatedPoints.toFixed(2)}</span>
+            <span class="cg-big-unit">asegurados</span>
+          </div>
+          <span style="color: var(--cg-muted); font-size: 16px;">→</span>
+          <div class="cg-big-value">
+            <span id="cursa-cockpit-inline-proj" style="color: ${projColor};">${sim.finalGrade.toFixed(2)}</span>
+            <span class="cg-big-unit">proyectada</span>
+          </div>
+        </div>
+
+        <div class="cg-thermo-wrap">
+          <div class="cg-thermo-track">
+            <div class="cg-thermo-assured" style="width: ${assuredPct}%;"></div>
+            <div id="cursa-thermo-proj-bar" class="cg-thermo-projected" style="left: ${assuredPct}%; width: ${projectedExtraPct}%;"></div>
+            ${
+              impossiblePct > 0.5
+                ? `<div class="cg-thermo-impossible" style="width: ${impossiblePct}%;" title="Zona inalcanzable (> ${acc.maxPossibleGrade.toFixed(2)})"></div>`
+                : ''
+            }
+            <div class="cg-thermo-tick" style="left: 50%;" title="5.0 Aprobado"></div>
+            <div class="cg-thermo-tick" style="left: 70%;" title="7.0 Notable"></div>
+            <div class="cg-thermo-tick" style="left: 90%;" title="9.0 Sobresaliente"></div>
+          </div>
+          <div class="cg-thermo-labels">
+            <span style="left: 0%; transform: none;">0</span>
+            ${showAssuredLabel ? `<span style="left: ${assuredPct}%; color: var(--cg-accent); font-weight: 600;">${acc.accumulatedPoints.toFixed(2)}</span>` : ''}
+            <span style="left: 50%;">5.0</span>
+            <span style="left: 70%;">7.0</span>
+            ${
+              acc.maxPossibleGrade < 9.95
+                ? `<span style="left: ${Math.min(96, acc.maxPossibleGrade * 10)}%; color: var(--cg-danger); font-weight: 600;">Máx ${acc.maxPossibleGrade.toFixed(2)}</span>`
+                : `<span style="left: 100%; transform: translateX(-100%);">10</span>`
+            }
+          </div>
+        </div>
+
+        <div class="cg-meta-matrix">
+          ${this.renderMetaCell('Aprobado', target5)}
+          ${this.renderMetaCell('Notable', target7)}
+          ${this.renderMetaCell('Sobresaliente', target9)}
+          ${this.renderMetaCell('Tu meta', targetCustom, true)}
+        </div>
+      </div>
+    `;
+  }
+
+  private renderCockpitConsoleCard(
+    acc: ReturnType<typeof calculateAccumulatedScore>,
+    sim: ReturnType<typeof calculateScenarioSimulation>,
+    target5: ReturnType<typeof calculateTargetRequiredGrade>,
+    target7: ReturnType<typeof calculateTargetRequiredGrade>
+  ): string {
     let pillClass = 'cg-pill-success';
-    let pillText = 'Aprobado';
+    let pillText = 'Aprobado · Cortes OK';
     let valueColor = 'var(--cg-success)';
 
     if (sim.isCutoffFailed) {
@@ -628,11 +700,11 @@ export class GradesSimulatorView {
       valueColor = 'var(--cg-success)';
     } else if (sim.finalGrade >= 7.0) {
       pillClass = 'cg-pill-accent';
-      pillText = 'Notable';
+      pillText = 'Notable · Cortes OK';
       valueColor = 'var(--cg-accent)';
     } else if (sim.finalGrade >= 5.0) {
       pillClass = 'cg-pill-success';
-      pillText = 'Aprobado';
+      pillText = 'Aprobado · Cortes OK';
       valueColor = 'var(--cg-success)';
     } else {
       pillClass = 'cg-pill-danger';
@@ -641,12 +713,20 @@ export class GradesSimulatorView {
     }
 
     const hasPerItemSim = sim.simulatedItemCount > 0;
+    const remainingPct = Math.max(0, Math.round((100 - acc.gradedWeight) * 10) / 10);
+    const highestCutoff = (sim.cutoffDiagnostics || []).reduce(
+      (max, d) => (d.required > max ? d.required : max),
+      0
+    );
+
+    const minApproveVal = target5.isPossible && target5.remainingWeightTotal > 0 ? target5.requiredFinalGrade : null;
+    const notableVal = target7.isPossible && target7.remainingWeightTotal > 0 ? target7.requiredFinalGrade : null;
 
     return `
       <div class="cg-card" id="cg-card-scenario">
         <div class="cg-card-top">
-          <span class="cg-card-label">${GRADES_ICONS.sliders(14)} Simulador What-If</span>
-          <span id="cursa-sim-status-badge" class="cg-pill ${pillClass}" style="max-width: 190px; overflow: hidden; text-overflow: ellipsis;" title="${escapeHtml(pillText)}">${escapeHtml(pillText)}</span>
+          <span class="cg-card-label">${GRADES_ICONS.sliders(14)} Consola What-If</span>
+          <span id="cursa-sim-status-badge" class="cg-pill ${pillClass}" style="max-width: 195px; overflow: hidden; text-overflow: ellipsis;" title="${escapeHtml(pillText)}">${escapeHtml(pillText)}</span>
         </div>
 
         <div>
@@ -659,12 +739,12 @@ export class GradesSimulatorView {
               ${
                 hasPerItemSim
                   ? `<strong style="color: var(--cg-sim);">${sim.simulatedItemCount} sim. manual${sim.simulatedItemCount > 1 ? 'es' : ''}</strong>${sim.pendingUnfilledCount > 0 ? ` · resto a <strong id="cursa-sim-score-val">${this.fallbackSimScore.toFixed(1)}</strong>` : ''}`
-                  : `Resto pendiente a: <strong id="cursa-sim-score-val" style="color: var(--cg-sim);">${this.fallbackSimScore.toFixed(1)}</strong>`
+                  : `Simulando ${remainingPct}% pendiente a <strong id="cursa-sim-score-val" style="color: var(--cg-sim);">${this.fallbackSimScore.toFixed(1)}</strong>`
               }
             </span>
             ${
               hasPerItemSim
-                ? `<div style="display: inline-flex; gap: 6px;">
+                ? `<div style="display: inline-flex; gap: 5px;">
                     <button type="button" id="cursa-clear-sim-btn" class="cg-btn cg-btn-sm cg-btn-ghost" style="height: 22px; padding: 0 6px;" title="Limpiar notas simuladas">
                       ${GRADES_ICONS.rotateCcw(12)} Limpiar
                     </button>
@@ -677,11 +757,34 @@ export class GradesSimulatorView {
           </div>
         </div>
 
-        <div>
+        <div class="cg-presets-row">
+          ${
+            minApproveVal !== null
+              ? `<button type="button" class="cg-btn cg-btn-sm cursa-sim-preset-btn" data-preset="${minApproveVal.toFixed(2)}">Mín. aprobar (${minApproveVal.toFixed(2)})</button>`
+              : ''
+          }
+          ${
+            acc.currentAverage !== null
+              ? `<button type="button" class="cg-btn cg-btn-sm cursa-sim-preset-btn" data-preset="${acc.currentAverage.toFixed(2)}">Mi media (${acc.currentAverage.toFixed(1)})</button>`
+              : ''
+          }
+          ${
+            notableVal !== null
+              ? `<button type="button" class="cg-btn cg-btn-sm cursa-sim-preset-btn" data-preset="${notableVal.toFixed(2)}">Notable (${notableVal.toFixed(1)})</button>`
+              : ''
+          }
+        </div>
+
+        <div class="cg-slider-wrap">
+          ${
+            highestCutoff > 0 && highestCutoff < 10
+              ? `<div class="cg-slider-cut-pin" style="left: ${highestCutoff * 10}%;" title="Corte más exigente: ${highestCutoff.toFixed(1)}"></div>`
+              : ''
+          }
           <input id="cursa-sim-slider" class="cg-slider" type="range" min="0" max="10" step="0.1" value="${this.fallbackSimScore}" />
           <div class="cg-meta-row" style="font-size: 10.5px; margin-top: 2px;">
             <span>0.0</span>
-            <span>5.0</span>
+            <span>${highestCutoff > 0 ? `Corte ${highestCutoff.toFixed(1)}` : '5.0'}</span>
             <span>10.0</span>
           </div>
         </div>
@@ -782,7 +885,10 @@ export class GradesSimulatorView {
             <span class="cg-chevron">${GRADES_ICONS.chevronDown(15)}</span>
             <span class="cg-tab-dot" style="background: ${barColor}; width: 9px; height: 9px;"></span>
             <input type="text" class="cg-block-name-input cursa-block-rename-input" data-old-group="${escapeHtml(group.name)}" value="${escapeHtml(group.name)}" title="Renombrar bloque" />
-            <span class="cg-pill cg-pill-accent cg-num">${group.totalWeight}%</span>
+            <span class="cg-pill cg-pill-accent cg-num">${group.totalWeight}%${group.weightCap && group.rawItemsWeight && group.rawItemsWeight > group.totalWeight ? ` (tope)` : ''}</span>
+            ${group.isCappedReached ? `<span class="cg-pill cg-pill-success">Tope alcanzado</span>` : ''}
+            ${group.nonRecoverable ? `<span class="cg-pill cg-pill-neutral" title="Esta parte no se recupera en convocatoria extraordinaria">No recuperable</span>` : ''}
+            ${typeof group.retainThreshold === 'number' ? `<span class="cg-pill cg-pill-neutral cg-num" title="Nota mínima (0-10) para conservar este bloque en convocatoria extraordinaria">Conserva ≥ ${group.retainThreshold.toFixed(1)}</span>` : ''}
             ${cutoffBadge}
           </div>
 
@@ -877,7 +983,27 @@ export class GradesSimulatorView {
     const hasSimGrade = !hasRealGrade && typeof this.simulatedGrades[item.id] === 'number';
     const isSimEditing = !hasRealGrade && (hasSimGrade || this.simInputModeIds.has(item.id));
     const effectiveGrade = hasRealGrade ? item.grade! : hasSimGrade ? this.simulatedGrades[item.id] : null;
-    const contrib = effectiveGrade !== null ? ((effectiveGrade * item.weight) / 100).toFixed(2) : '—';
+
+    const bonusStatus = item.isBonus
+      ? evaluateBonusItemStatus(
+          item,
+          group.items.map((w) => w.item),
+          (it) =>
+            typeof it.grade === 'number' && !isNaN(it.grade)
+              ? it.grade
+              : typeof this.simulatedGrades[it.id] === 'number'
+                ? this.simulatedGrades[it.id]
+                : null
+        )
+      : null;
+
+    const isBonusLocked = Boolean(bonusStatus && !bonusStatus.isUnlocked);
+    const contrib =
+      effectiveGrade !== null
+        ? isBonusLocked
+          ? '0.00'
+          : ((effectiveGrade * item.weight) / 100).toFixed(2)
+        : '—';
 
     const hasCutoff = typeof item.minGradeRequired === 'number' && !isNaN(item.minGradeRequired) && item.minGradeRequired > 0;
     const isItemCutoffFailed = hasCutoff && hasRealGrade && item.grade! < item.minGradeRequired!;
@@ -896,13 +1022,20 @@ export class GradesSimulatorView {
     return `
       <div class="${rowClasses.join(' ')}" data-idx="${originalIndex}" data-item-id="${escapeHtml(item.id)}">
         <div>
-          <button type="button" class="cg-type-pill ${item.type} cursa-item-type-pill" data-idx="${originalIndex}" title="Clic para cambiar tipo">
-            ${TYPE_LABELS[item.type]}
+          <button type="button" class="cg-type-pill ${item.isBonus ? 'OTRO' : item.type} cursa-item-type-pill" data-idx="${originalIndex}" title="Clic para rotar: Examen → Entrega → Otro → Bonus" style="${item.isBonus ? 'color: var(--cg-sim); background: var(--cg-sim-soft); border-color: var(--cg-sim-border);' : ''}">
+            ${item.isBonus ? 'Bonus' : TYPE_LABELS[item.type]}
           </button>
         </div>
 
         <div class="cg-name-cell">
           <input type="text" class="cg-name-input cursa-item-name-input" data-idx="${originalIndex}" data-group="${escapeHtml(group.name)}" data-sub="${escapeHtml(sub?.name || '')}" value="${escapeHtml(displayName)}" />
+          ${
+            bonusStatus
+              ? bonusStatus.isUnlocked
+                ? `<span class="cg-pill cg-pill-success" data-bonus-badge-for="${escapeHtml(item.id)}" style="font-size: 10.5px; padding: 1px 6px;" title="Condición cumplida en ${escapeHtml(bonusStatus.scopeLabel)}">Bonus activo${bonusStatus.requiredBaseScore !== null ? ` (${bonusStatus.currentBaseScore.toFixed(1)} ≥ ${bonusStatus.requiredBaseScore.toFixed(1)} en ${escapeHtml(bonusStatus.scopeLabel)})` : ''}</span>`
+                : `<span class="cg-pill cg-pill-warn" data-bonus-badge-for="${escapeHtml(item.id)}" style="font-size: 10.5px; padding: 1px 6px;" title="Solo suma si alcanzas ≥ ${bonusStatus.requiredBaseScore?.toFixed(1)} en ${escapeHtml(bonusStatus.scopeLabel)}">Bonus bloq. · req. ≥ ${bonusStatus.requiredBaseScore?.toFixed(1)} en ${escapeHtml(bonusStatus.scopeLabel)} (${bonusStatus.currentBaseScore.toFixed(1)}/10)</span>`
+              : ''
+          }
           ${item.dateHint && !item.linkedCalendarEventId ? `<span class="cg-date-hint">${escapeHtml(item.dateHint)}</span>` : ''}
           ${
             item.linkedCalendarEventId
@@ -924,7 +1057,11 @@ export class GradesSimulatorView {
         </div>
 
         <div style="display: flex; justify-content: center;">
-          <input type="number" min="0" max="10" step="0.25" placeholder="—" class="cg-cutoff-input cursa-item-cutoff-input ${hasCutoff ? 'active' : ''}" data-idx="${originalIndex}" value="${hasCutoff ? item.minGradeRequired : ''}" title="Nota mínima obligatoria en esta prueba" />
+          ${
+            item.isBonus
+              ? `<input type="number" min="0" max="10" step="0.25" placeholder="Cond." class="cg-cutoff-input cursa-item-bonus-cond-input ${typeof item.bonusConditionMinScore === 'number' ? 'active' : ''}" data-idx="${originalIndex}" value="${typeof item.bonusConditionMinScore === 'number' ? item.bonusConditionMinScore : ''}" style="${typeof item.bonusConditionMinScore === 'number' ? 'border-color: var(--cg-sim-border); background: var(--cg-sim-soft); color: var(--cg-sim);' : ''}" title="Nota mínima (0-10) en ${escapeHtml(item.bonusConditionScope || group.name)} para desbloquear este bonus" />`
+              : `<input type="number" min="0" max="10" step="0.25" placeholder="—" class="cg-cutoff-input cursa-item-cutoff-input ${hasCutoff ? 'active' : ''}" data-idx="${originalIndex}" value="${hasCutoff ? item.minGradeRequired : ''}" title="Nota mínima obligatoria en esta prueba" />`
+          }
         </div>
 
         <div class="cg-grade-cell">
@@ -950,8 +1087,8 @@ export class GradesSimulatorView {
           }
         </div>
 
-        <div class="cg-contrib-cell ${hasRealGrade ? 'graded' : hasSimGrade ? 'simulated' : ''}" data-contrib-for="${escapeHtml(item.id)}">
-          ${effectiveGrade !== null ? `${hasSimGrade ? '~' : '+'}${contrib}` : '—'}
+        <div class="cg-contrib-cell ${isBonusLocked ? '' : hasRealGrade ? 'graded' : hasSimGrade ? 'simulated' : ''}" data-contrib-for="${escapeHtml(item.id)}">
+          ${effectiveGrade !== null ? (isBonusLocked ? '0.00 (bloq.)' : `${hasSimGrade ? '~' : '+'}${contrib}`) : '—'}
         </div>
 
         <div style="display: flex; justify-content: flex-end;">
@@ -1004,49 +1141,53 @@ export class GradesSimulatorView {
   private updateLiveMetricsInPlace(): void {
     if (!this.containerEl || !this.currentConfig) return;
     const config = this.currentConfig;
-    const acc = calculateAccumulatedScore(config.items);
-    const targetCalc = calculateTargetRequiredGrade(
+    const acc = calculateAccumulatedScore(config.items, config.blockRules);
+    const target5 = calculateTargetRequiredGrade(config.items, 5.0, config.minFinalGradeRequired, config.blockCutoffs, config.blockRules);
+    const target7 = calculateTargetRequiredGrade(config.items, 7.0, config.minFinalGradeRequired, config.blockCutoffs, config.blockRules);
+    const target9 = calculateTargetRequiredGrade(config.items, 9.0, config.minFinalGradeRequired, config.blockCutoffs, config.blockRules);
+    const targetCustom = calculateTargetRequiredGrade(
       config.items,
-      this.currentTarget,
+      this.customTarget,
       config.minFinalGradeRequired,
-      config.blockCutoffs
+      config.blockCutoffs,
+      config.blockRules
     );
     const simResult = calculateScenarioSimulation(
       config.items,
       this.simulatedGrades,
       this.fallbackSimScore,
       config.minFinalGradeRequired,
-      config.blockCutoffs
+      config.blockCutoffs,
+      config.blockRules
     );
-    const groups = groupGradeItems(config.items, config.blockCutoffs);
+    const groups = groupGradeItems(config.items, config.blockCutoffs, config.blockRules);
     const isSum100 = Math.abs(acc.totalWeight - 100) < 0.05;
 
-    // Update KPI cards (preserve slider focus if user is dragging it)
-    const sliderFocused = document.activeElement?.id === 'cursa-sim-slider';
-    const progressEl = this.containerEl.querySelector('#cg-card-progress');
-    if (progressEl) {
-      const tmp = document.createElement('div');
-      safeSetInnerHTML(tmp, this.renderProgressCard(acc, groups));
-      if (tmp.firstElementChild) progressEl.replaceWith(tmp.firstElementChild);
+    const activeId = document.activeElement?.id || '';
+    const sliderFocused = activeId === 'cursa-sim-slider';
+    const customTargetFocused = activeId === 'cursa-custom-target-input';
+
+    if (sliderFocused || customTargetFocused) {
+      this.updateScenarioReadoutOnly(acc, simResult);
     }
 
-    const targetEl = this.containerEl.querySelector('#cg-card-target');
-    if (targetEl) {
-      const tmp = document.createElement('div');
-      safeSetInnerHTML(tmp, this.renderTargetCard(targetCalc));
-      if (tmp.firstElementChild) {
-        targetEl.replaceWith(tmp.firstElementChild);
-        this.bindTargetButtons();
+    if (!customTargetFocused) {
+      const rangeEl = this.containerEl.querySelector('#cg-card-cockpit-range');
+      if (rangeEl) {
+        const tmp = document.createElement('div');
+        safeSetInnerHTML(tmp, this.renderCockpitRangeCard(acc, simResult, target5, target7, target9, targetCustom));
+        if (tmp.firstElementChild) {
+          rangeEl.replaceWith(tmp.firstElementChild);
+          this.bindCockpitRangeControls();
+        }
       }
     }
 
-    if (sliderFocused) {
-      this.updateScenarioReadoutOnly(simResult);
-    } else {
+    if (!sliderFocused) {
       const scenEl = this.containerEl.querySelector('#cg-card-scenario');
       if (scenEl) {
         const tmp = document.createElement('div');
-        safeSetInnerHTML(tmp, this.renderScenarioCard(simResult));
+        safeSetInnerHTML(tmp, this.renderCockpitConsoleCard(acc, simResult, target5, target7));
         if (tmp.firstElementChild) {
           scenEl.replaceWith(tmp.firstElementChild);
           this.bindScenarioControls();
@@ -1083,19 +1224,50 @@ export class GradesSimulatorView {
       this.bindNormalizeButton();
     }
 
-    // Update contribution cells in-place
+    // Update contribution cells & live bonus lock/unlock badges in-place
     config.items.forEach((item) => {
       const contribEl = this.containerEl?.querySelector(`[data-contrib-for="${CSS.escape(item.id)}"]`) as HTMLElement | null;
+      const bonusBadgeEl = this.containerEl?.querySelector(`[data-bonus-badge-for="${CSS.escape(item.id)}"]`) as HTMLElement | null;
+
+      let isLockedBonus = false;
+      if (item.isBonus) {
+        const blockItems = config.items.filter(
+          (other) => (other.category?.trim() || 'Evaluación General') === (item.category?.trim() || 'Evaluación General')
+        );
+        const bs = evaluateBonusItemStatus(item, blockItems, (it) =>
+          typeof it.grade === 'number' && !isNaN(it.grade)
+            ? it.grade
+            : typeof this.simulatedGrades[it.id] === 'number'
+              ? this.simulatedGrades[it.id]
+              : null
+        );
+        isLockedBonus = !bs.isUnlocked;
+        if (bonusBadgeEl) {
+          bonusBadgeEl.className = `cg-pill ${bs.isUnlocked ? 'cg-pill-success' : 'cg-pill-warn'}`;
+          bonusBadgeEl.textContent = bs.isUnlocked
+            ? `Bonus activo${bs.requiredBaseScore !== null ? ` (${bs.currentBaseScore.toFixed(1)} ≥ ${bs.requiredBaseScore.toFixed(1)} en ${bs.scopeLabel})` : ''}`
+            : `Bonus bloq. · req. ≥ ${bs.requiredBaseScore?.toFixed(1)} en ${bs.scopeLabel} (${bs.currentBaseScore.toFixed(1)}/10)`;
+        }
+      }
+
       if (!contribEl) return;
       const hasReal = typeof item.grade === 'number' && !isNaN(item.grade);
       const hasSim = !hasReal && typeof this.simulatedGrades[item.id] === 'number';
       const val = hasReal ? item.grade! : hasSim ? this.simulatedGrades[item.id] : null;
-      contribEl.textContent = val !== null ? `${hasSim ? '~' : '+'}${((val * item.weight) / 100).toFixed(2)}` : '—';
-      contribEl.className = `cg-contrib-cell ${hasReal ? 'graded' : hasSim ? 'simulated' : ''}`;
+      contribEl.textContent =
+        val !== null
+          ? isLockedBonus
+            ? '0.00 (bloq.)'
+            : `${hasSim ? '~' : '+'}${((val * item.weight) / 100).toFixed(2)}`
+          : '—';
+      contribEl.className = `cg-contrib-cell ${isLockedBonus ? '' : hasReal ? 'graded' : hasSim ? 'simulated' : ''}`;
     });
   }
 
-  private updateScenarioReadoutOnly(sim: ReturnType<typeof calculateScenarioSimulation>): void {
+  private updateScenarioReadoutOnly(
+    acc: ReturnType<typeof calculateAccumulatedScore>,
+    sim: ReturnType<typeof calculateScenarioSimulation>
+  ): void {
     if (!this.containerEl) return;
     const scoreVal = this.containerEl.querySelector('#cursa-sim-score-val');
     if (scoreVal) scoreVal.textContent = this.fallbackSimScore.toFixed(1);
@@ -1103,10 +1275,24 @@ export class GradesSimulatorView {
     const gradeVal = this.containerEl.querySelector('#cursa-sim-final-grade-val');
     if (gradeVal) gradeVal.textContent = sim.finalGrade.toFixed(2);
 
+    const inlineProj = this.containerEl.querySelector('#cursa-cockpit-inline-proj') as HTMLElement | null;
+    if (inlineProj) {
+      inlineProj.textContent = sim.finalGrade.toFixed(2);
+      inlineProj.style.color = sim.isCutoffFailed || sim.finalGrade < 5.0 ? 'var(--cg-danger)' : 'var(--cg-sim)';
+    }
+
+    const thermoProj = this.containerEl.querySelector('#cursa-thermo-proj-bar') as HTMLElement | null;
+    if (thermoProj) {
+      const assuredPct = Math.min(100, Math.max(0, acc.accumulatedPoints * 10));
+      const projectedPct = Math.min(100, Math.max(assuredPct, sim.finalGrade * 10));
+      thermoProj.style.left = `${assuredPct}%`;
+      thermoProj.style.width = `${Math.max(0, projectedPct - assuredPct)}%`;
+    }
+
     const badge = this.containerEl.querySelector('#cursa-sim-status-badge') as HTMLElement | null;
     const gradeBox = this.containerEl.querySelector('#cursa-sim-final-grade-box') as HTMLElement | null;
     let cls = 'cg-pill-success';
-    let label = 'Aprobado';
+    let label = 'Aprobado · Cortes OK';
     let color = 'var(--cg-success)';
     if (sim.isCutoffFailed) {
       cls = 'cg-pill-danger';
@@ -1116,7 +1302,7 @@ export class GradesSimulatorView {
       label = 'Sobresaliente';
     } else if (sim.finalGrade >= 7.0) {
       cls = 'cg-pill-accent';
-      label = 'Notable';
+      label = 'Notable · Cortes OK';
       color = 'var(--cg-accent)';
     } else if (sim.finalGrade < 5.0) {
       cls = 'cg-pill-danger';
@@ -1130,11 +1316,23 @@ export class GradesSimulatorView {
     if (gradeBox) gradeBox.style.color = color;
   }
 
-  private bindTargetButtons(): void {
-    this.containerEl?.querySelectorAll<HTMLButtonElement>('.cursa-target-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.currentTarget = parseFloat(btn.getAttribute('data-target') || '5.0');
+  private bindCockpitRangeControls(): void {
+    const customInput = this.containerEl?.querySelector('#cursa-custom-target-input') as HTMLInputElement | null;
+    customInput?.addEventListener('change', () => {
+      const val = parseFloat(customInput.value);
+      if (!isNaN(val)) {
+        this.customTarget = Math.min(10, Math.max(0.5, Math.round(val * 10) / 10));
         this.updateLiveMetricsInPlace();
+      }
+    });
+
+    this.containerEl?.querySelectorAll<HTMLElement>('.cursa-meta-preset-cell').forEach((cell) => {
+      cell.addEventListener('click', () => {
+        const val = parseFloat(cell.getAttribute('data-sim-value') || '');
+        if (!isNaN(val)) {
+          this.fallbackSimScore = Math.min(10, Math.max(0, Math.round(val * 10) / 10));
+          this.updateLiveMetricsInPlace();
+        }
       });
     });
   }
@@ -1144,6 +1342,16 @@ export class GradesSimulatorView {
     slider?.addEventListener('input', () => {
       this.fallbackSimScore = parseFloat(slider.value);
       this.updateLiveMetricsInPlace();
+    });
+
+    this.containerEl?.querySelectorAll<HTMLButtonElement>('.cursa-sim-preset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = parseFloat(btn.getAttribute('data-preset') || '');
+        if (!isNaN(val)) {
+          this.fallbackSimScore = Math.min(10, Math.max(0, Math.round(val * 10) / 10));
+          this.updateLiveMetricsInPlace();
+        }
+      });
     });
 
     this.containerEl?.querySelector('#cursa-clear-sim-btn')?.addEventListener('click', () => {
@@ -1460,17 +1668,36 @@ export class GradesSimulatorView {
       this.updateLiveMetricsInPlace();
     });
 
-    // Item Type Pill (click cycles EXAMEN -> ENTREGA -> OTRO)
+    // Item Type Pill (click cycles EXAMEN -> ENTREGA -> OTRO -> BONUS)
     this.containerEl.querySelectorAll<HTMLButtonElement>('.cursa-item-type-pill').forEach((btn) => {
       btn.addEventListener('click', () => {
         const idx = parseInt(btn.getAttribute('data-idx') || '0', 10);
         if (!this.currentConfig || !this.currentConfig.items[idx]) return;
-        const current = this.currentConfig.items[idx].type;
-        const next = TYPE_CYCLE[(TYPE_CYCLE.indexOf(current) + 1) % TYPE_CYCLE.length];
-        this.currentConfig.items[idx].type = next;
+        const item = this.currentConfig.items[idx];
+        if (item.isBonus) {
+          item.isBonus = false;
+          item.type = 'EXAMEN';
+        } else if (item.type === 'OTRO') {
+          item.isBonus = true;
+          item.minGradeRequired = undefined;
+        } else {
+          item.type = TYPE_CYCLE[(TYPE_CYCLE.indexOf(item.type) + 1) % TYPE_CYCLE.length];
+        }
         saveSubjectGrades(this.currentConfig);
-        btn.className = `cg-type-pill ${next} cursa-item-type-pill`;
-        btn.textContent = TYPE_LABELS[next];
+        this.render();
+      });
+    });
+
+    // Bonus Condition Min Score Input
+    this.containerEl.querySelectorAll<HTMLInputElement>('.cursa-item-bonus-cond-input').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const idx = parseInt(inp.getAttribute('data-idx') || '0', 10);
+        if (!this.currentConfig || !this.currentConfig.items[idx]) return;
+        const val = inp.value.trim() === '' ? undefined : parseFloat(inp.value);
+        this.currentConfig.items[idx].bonusConditionMinScore =
+          val !== undefined && !isNaN(val) && val > 0 ? Math.min(10, val) : undefined;
+        saveSubjectGrades(this.currentConfig);
+        this.updateLiveMetricsInPlace();
       });
     });
 
@@ -1629,7 +1856,7 @@ export class GradesSimulatorView {
       });
     });
 
-    this.bindTargetButtons();
+    this.bindCockpitRangeControls();
     this.bindScenarioControls();
     this.bindNormalizeButton();
   }

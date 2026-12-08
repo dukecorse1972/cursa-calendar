@@ -480,6 +480,112 @@ Tema 4: 20% Memoria técnica + 80% Examen.`;
     assert.strictEqual(termSummary.totalCredits, 12);
     assert.ok(termSummary.weightedAverageCurrent !== null && termSummary.weightedAverageCurrent > 8.5);
   });
+
+  it('handles complex syllabi with block caps, conditional bonus points, fractional cutoffs, ranges, and extraordinary retention', () => {
+    const service = GeminiGradesService.getInstance();
+    const complexSyllabus = `# Evaluación de Matemáticas I (2026-2027)
+| Bloque | Puntuación | Porcentaje |
+|---|---:|---:|
+| Ejercicios de clase (C) | 1 punto | 10 % |
+| Examen de teoría (T2) | 5 puntos | 50 % |
+| Prácticas (P2) | 4 puntos | 40 % |
+| **TOTAL** | **10 puntos** | **100 %** |
+
+## 1. Ejercicios de clase (C) – 1 punto
+- Challenges 0-2: 0,05 puntos cada uno.
+- Challenges 3-5: 0,10 puntos cada uno.
+- Challenges 6-13: 0,15 puntos cada uno.
+La suma máxima posible de todos los cuestionarios es de 1,65 puntos, pero la nota de este apartado está limitada a 1 punto.
+Importante: Esta actividad no se puede recuperar en julio.
+
+## 2. Examen de teoría (T2) – 5 puntos
+- Puntuación máxima: 5 puntos.
+- Nota mínima obligatoria: 2 puntos sobre 5 (equivalente a un 4/10).
+- Si en enero se obtiene una nota igual o superior a 2,5/5, se conserva esa nota.
+
+## 3. Prácticas (P2) – 4 puntos
+### A) Challenges (10 puntos)
+- Challenge 1: 3 puntos.
+- Challenge 2: 3,5 puntos.
+- Challenge 3: 3,5 puntos.
+### B) Mapas extra (hasta 2 puntos adicionales)
+| Dificultad | F0 | F1 | F2 | F3 |
+|---|---:|---:|---:|---:|
+| D1 | 0,10 | 0,30 | 0,70 | 0,90 |
+| D2 | 0,10 | 0,80 | 1,50 | 1,90 |
+| **Total** | **0,50** | **6,20** | **7,50** | **5,80** |
+**Condición importante:** Para que los puntos de los mapas cuenten, es obligatorio haber conseguido previamente al menos 7/10 puntos en los Challenges.
+**Mínimo obligatorio de prácticas:** conseguir al menos el 40 % de la puntuación total, equivalente a 1,6 puntos sobre 4 en la nota final de la asignatura.
+Si en enero se obtiene una nota igual o superior a 2/4, se conserva para julio.`;
+
+    const ext = service.extractSyllabusOfflineFallback('Matemáticas I', complexSyllabus);
+    // 14 class challenges + 1 theory exam + 3 practice challenges + 1 bonus extra maps = 19 items
+    assert.strictEqual(ext.items.length, 19);
+    assert.strictEqual(ext.blockRules?.['Ejercicios de clase']?.weightCap, 10);
+    assert.strictEqual(ext.blockRules?.['Ejercicios de clase']?.nonRecoverable, true);
+    assert.strictEqual(ext.blockCutoffs?.['Examen de teoría'], 4.0);
+    assert.strictEqual(ext.blockRules?.['Examen de teoría']?.retainThreshold, 5.0);
+    assert.strictEqual(ext.blockCutoffs?.['Prácticas'], 4.0);
+    assert.strictEqual(ext.blockRules?.['Prácticas']?.retainThreshold, 5.0);
+
+    const bonusItem = ext.items.find((it) => it.isBonus);
+    assert.ok(bonusItem, 'Must extract conditional bonus item');
+    assert.strictEqual(bonusItem.bonusConditionMinScore, 7);
+    assert.strictEqual(bonusItem.bonusConditionScope, 'Challenges');
+    assert.strictEqual(bonusItem.weight, 8);
+
+    // Build real GradeItems and verify cap & conditional bonus math
+    const gradeItems: GradeItem[] = ext.items.map((it, idx) => ({
+      id: `m_${idx}`,
+      name: it.name,
+      type: it.type,
+      weight: it.weight,
+      grade: it.category === 'Ejercicios de clase' ? 10 : null, // 10 on all 14 -> raw 1.65 pts, MUST cap to 1.00 pt!
+      isBonus: it.isBonus,
+      bonusConditionMinScore: it.bonusConditionMinScore,
+      category: it.category
+    }));
+
+    const acc = calculateAccumulatedScore(gradeItems, ext.blockRules);
+    assert.strictEqual(acc.totalWeight, 100, 'Effective weight must sum to exactly 100%');
+    assert.strictEqual(acc.accumulatedPoints, 1.0, 'Capped block must not exceed 1.00 pt even if raw sum is 1.65');
+
+    // Test conditional bonus: if Challenges average 6.0 (< 7.0), bonus of 10 must NOT count
+    const practItems = gradeItems.filter((it) => it.category === 'Prácticas');
+    practItems.forEach((it) => { it.grade = it.isBonus ? 10 : 6.0; });
+    const accLocked = calculateAccumulatedScore(gradeItems, ext.blockRules);
+    // 1.00 (class cap) + 2.40 (6.0 * 40%) = 3.40 (bonus locked!)
+    assert.strictEqual(accLocked.accumulatedPoints, 3.4);
+
+    // If Challenges average 7.5 (>= 7.0), bonus of 10 (+0.80 pts) UNLOCKS!
+    practItems.forEach((it) => { it.grade = it.isBonus ? 10 : 7.5; });
+    const accUnlocked = calculateAccumulatedScore(gradeItems, ext.blockRules);
+    // 1.00 (class cap) + 3.00 (7.5 * 40%) + 0.80 (bonus) = 4.80
+    assert.strictEqual(accUnlocked.accumulatedPoints, 4.8);
+
+    // Verify validateAndRepairExtraction fixes messy LLM output (mismatched block names & bonus cutoff mix-up)
+    const repaired = service.validateAndRepairExtraction({
+      subject: 'Matemáticas I',
+      minFinalGradeRequired: 4.0,
+      blockCutoffs: { 'Prácticas (P2)': 4.0, 'Examen de teoría (T2)': 4.0 },
+      blockRules: { 'Ejercicios de clase (C)': { weightCap: 1.0 } },
+      items: [
+        { name: 'Challenge 1', type: 'EXAMEN', weight: 12, category: 'Prácticas' },
+        { name: 'Challenge 2', type: 'EXAMEN', weight: 14, category: 'Prácticas' },
+        { name: 'Challenge 3', type: 'EXAMEN', weight: 14, category: 'Prácticas' },
+        { name: 'Mapas extra', type: 'OTRO', weight: 8, minGradeRequired: 7.0, category: 'Prácticas' },
+        { name: 'Examen final', type: 'EXAMEN', weight: 50, category: 'Examen de teoría' },
+        { name: 'Cuestionarios', type: 'EXAMEN', weight: 16.5, category: 'Ejercicios de clase' }
+      ],
+      aiExplanation: 'ok'
+    });
+    assert.strictEqual(repaired.blockCutoffs?.['Prácticas'], 4.0);
+    assert.strictEqual(repaired.blockRules?.['Ejercicios de clase']?.weightCap, 10);
+    const repBonus = repaired.items.find((i) => i.name === 'Mapas extra');
+    assert.strictEqual(repBonus?.isBonus, true);
+    assert.strictEqual(repBonus?.minGradeRequired, null);
+    assert.strictEqual(repBonus?.bonusConditionMinScore, 7.0);
+  });
 });
 
 

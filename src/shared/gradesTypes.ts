@@ -7,6 +7,9 @@ export interface GradeItem {
   weight: number;                 // Global weight over 100%, e.g. 15 for 15%
   grade: number | null;           // 0.00 to 10.00 or null if pending
   minGradeRequired?: number | null; // Optional item-level minimum cutoff (e.g. 4.0 on final exam)
+  isBonus?: boolean;              // True if extra/bonus points that do not count toward the 100% base weight
+  bonusConditionMinScore?: number | null; // Optional 0-10 min base score in the block/scope required to unlock bonus
+  bonusConditionScope?: string | null;    // Optional scope name within the block (e.g. "Challenges", "Prácticas")
   dateHint?: string;              // Optional date/period hint (e.g. "25/01/2027")
   category?: string;              // Macro block (e.g. "Teoría", "Prácticas")
   subcategory?: string;           // Sub-topic/module (e.g. "Tema 1", "Tema 2")
@@ -14,11 +17,19 @@ export interface GradeItem {
   linkedEventTitle?: string;      // Cached title of the linked event
 }
 
+export interface BlockRule {
+  weightCap?: number;             // Effective % of final grade (caps raw sum, e.g. 10% = max 1.0 pt even if items sum 16.5%)
+  minGradeRequired?: number;      // Optional block cutoff on 0-10 scale (mirrors blockCutoffs)
+  retainThreshold?: number;       // Optional 0-10 score required to retain block grade for extraordinary exam (e.g. 5.0)
+  nonRecoverable?: boolean;       // True if block grade cannot be retaken in extraordinary exam
+}
+
 export interface SubjectGradesConfig {
   subjectName: string;
   credits: number;                // e.g. 6 ECTS
   minFinalGradeRequired?: number; // Optional global final exam cutoff (e.g. 4.0 or 4.5)
   blockCutoffs?: Record<string, number>; // Specific block cutoffs, e.g. { "Teoría": 4.0, "Prácticas": 4.0 }
+  blockRules?: Record<string, BlockRule>; // Advanced per-block rules (caps, extraordinary retention, non-recoverable)
   items: GradeItem[];
   updatedAt: number;
 }
@@ -29,6 +40,9 @@ export interface AISyllabusItem {
   weight: number;
   grade?: number | null;
   minGradeRequired?: number | null;
+  isBonus?: boolean;
+  bonusConditionMinScore?: number | null;
+  bonusConditionScope?: string | null;
   dateHint?: string;
   category?: string;
   subcategory?: string;
@@ -38,6 +52,7 @@ export interface AISyllabusExtraction {
   subject: string;
   minFinalGradeRequired: number | null;
   blockCutoffs?: Record<string, number>;
+  blockRules?: Record<string, BlockRule>;
   items: AISyllabusItem[];
   aiExplanation: string;
 }

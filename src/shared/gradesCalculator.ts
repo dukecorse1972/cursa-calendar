@@ -1,4 +1,5 @@
 import {
+  BlockRule,
   CutoffDiagnostic,
   CutoffStatus,
   GradeItem,
@@ -23,38 +24,262 @@ function hasValidGrade(val: unknown): val is number {
   return typeof val === 'number' && !isNaN(val) && isFinite(val);
 }
 
+function normalizeBlockKey(name?: string): string {
+  return (name || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\([^)]*\)/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+/**
+ * Resiliently looks up a block rule or cutoff even if names differ slightly
+ * (e.g. "Prácticas (P2)" vs "Prácticas", accents, or casing).
+ */
+export function findBlockEntry<T>(blockName: string, map?: Record<string, T>): T | undefined {
+  if (!map) return undefined;
+  if (blockName in map) return map[blockName];
+  const target = normalizeBlockKey(blockName);
+  if (!target) return undefined;
+  for (const [k, v] of Object.entries(map)) {
+    const nk = normalizeBlockKey(k);
+    if (nk === target || (nk.length >= 4 && (nk.includes(target) || target.includes(nk)))) {
+      return v;
+    }
+  }
+  return undefined;
+}
+
+export interface BonusItemStatus {
+  isBonus: boolean;
+  isUnlocked: boolean;
+  currentBaseScore: number;
+  maxPossibleBaseScore: number;
+  requiredBaseScore: number | null;
+  scopeLabel: string;
+}
+
+/**
+ * Evaluates whether a conditional bonus item is unlocked based strictly on the base items
+ * of its own block (or matching `bonusConditionScope` items within that block), NEVER the global course grade.
+ */
+export function evaluateBonusItemStatus(
+  bonusItem: GradeItem,
+  blockItems: GradeItem[],
+  getGrade: (item: GradeItem) => number | null
+): BonusItemStatus {
+  const nonBonus = blockItems.filter((it) => !it.isBonus);
+  const scopeRaw = bonusItem.bonusConditionScope?.trim() || '';
+  let scopeItems = nonBonus;
+
+  if (scopeRaw) {
+    const normScope = scopeRaw
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/s$/, ''); // singularize e.g. "challenges" -> "challenge"
+    const matched = nonBonus.filter((it) => {
+      const hay = `${it.name} ${it.subcategory || ''}`
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+      return normScope.length >= 3 && hay.includes(normScope);
+    });
+    if (matched.length > 0) {
+      scopeItems = matched;
+    }
+  }
+
+  let scopeWeight = 0;
+  let scopeRawPoints = 0;
+  let scopeMaxPoints = 0;
+  for (const it of scopeItems) {
+    scopeWeight += it.weight;
+    const g = getGrade(it);
+    if (g !== null) {
+      scopeRawPoints += (g * it.weight) / 100;
+      scopeMaxPoints += (g * it.weight) / 100;
+    } else {
+      scopeMaxPoints += (10 * it.weight) / 100;
+    }
+  }
+
+  const currentBaseScore = scopeWeight > 0 ? round2((scopeRawPoints * 100) / scopeWeight) : 0;
+  const maxPossibleBaseScore = scopeWeight > 0 ? round2((scopeMaxPoints * 100) / scopeWeight) : 0;
+  const req = hasValidGrade(bonusItem.bonusConditionMinScore) ? bonusItem.bonusConditionMinScore : null;
+  const isUnlocked = req === null || currentBaseScore >= req;
+  const scopeLabel = scopeRaw || (bonusItem.category ? `base de ${bonusItem.category}` : 'el bloque');
+
+  return {
+    isBonus: true,
+    isUnlocked,
+    currentBaseScore,
+    maxPossibleBaseScore,
+    requiredBaseScore: req,
+    scopeLabel
+  };
+}
+
+/**
+ * Evaluates a single block's effective points and cap-aware weight,
+ * supporting block weight caps (`weightCap`) and conditional bonus items (`isBonus` + `bonusConditionMinScore` + `bonusConditionScope`).
+ */
+function computeBlockPoints(
+  blockItems: GradeItem[],
+  rule: BlockRule | undefined,
+  getGrade: (item: GradeItem) => number | null
+): {
+  effectivePoints: number;
+  rawBaseWeight: number;
+  effectiveWeight: number;
+  gradedEffectiveWeight: number;
+  maxPossiblePoints: number;
+  baseScore0to10: number | null;
+  bonusUnlocked: boolean;
+} {
+  const baseItems = blockItems.filter((it) => !it.isBonus);
+  const bonusItems = blockItems.filter((it) => Boolean(it.isBonus));
+
+  let rawBaseWeight = 0;
+  let gradedBaseWeight = 0;
+  let baseRawPoints = 0;
+  let maxBaseRawPoints = 0;
+
+  for (const item of baseItems) {
+    rawBaseWeight += item.weight;
+    const g = getGrade(item);
+    if (g !== null) {
+      baseRawPoints += (g * item.weight) / 100;
+      gradedBaseWeight += item.weight;
+      maxBaseRawPoints += (g * item.weight) / 100;
+    } else {
+      maxBaseRawPoints += (10 * item.weight) / 100;
+    }
+  }
+
+  const effectiveWeight =
+    rule && hasValidGrade(rule.weightCap) && rule.weightCap > 0 ? rule.weightCap : rawBaseWeight;
+  const maxBlockPoints = effectiveWeight / 10;
+
+  const baseScore0to10 =
+    rawBaseWeight > 0 && gradedBaseWeight > 0
+      ? round2((Math.min(baseRawPoints, maxBlockPoints) * 100) / effectiveWeight)
+      : null;
+
+  let bonusPoints = 0;
+  let maxBonusPoints = 0;
+  let bonusUnlocked = true;
+
+  for (const bItem of bonusItems) {
+    const status = evaluateBonusItemStatus(bItem, blockItems, getGrade);
+    const canEverMeet =
+      status.requiredBaseScore === null || status.maxPossibleBaseScore >= status.requiredBaseScore;
+
+    if (!status.isUnlocked) bonusUnlocked = false;
+
+    const g = getGrade(bItem);
+    if (g !== null && status.isUnlocked) {
+      bonusPoints += (g * bItem.weight) / 100;
+    }
+    if (canEverMeet) {
+      maxBonusPoints += ((g !== null ? g : 10) * bItem.weight) / 100;
+    }
+  }
+
+  const effectivePoints = Math.min(maxBlockPoints, baseRawPoints + bonusPoints);
+  const maxPossiblePoints = Math.min(maxBlockPoints, maxBaseRawPoints + maxBonusPoints);
+  const gradedEffectiveWeight =
+    rawBaseWeight > 0
+      ? Math.min(effectiveWeight, (gradedBaseWeight / rawBaseWeight) * effectiveWeight)
+      : 0;
+
+  return {
+    effectivePoints,
+    rawBaseWeight,
+    effectiveWeight,
+    gradedEffectiveWeight,
+    maxPossiblePoints,
+    baseScore0to10,
+    bonusUnlocked
+  };
+}
+
 /**
  * Calculates current accumulated points, graded average, and weights from graded items.
+ * Supports optional `blockRules` (weight caps) and conditional bonus items (`isBonus`).
  */
-export function calculateAccumulatedScore(items: GradeItem[]): {
+export function calculateAccumulatedScore(
+  items: GradeItem[],
+  blockRules?: Record<string, BlockRule>
+): {
   accumulatedPoints: number;
   gradedWeight: number;
   totalWeight: number;
   currentAverage: number | null;
   maxPossibleGrade: number;
 } {
-  let rawPoints = 0;
-  let gradedWeight = 0;
-  let totalWeight = 0;
+  const hasAdvancedRules =
+    Boolean(blockRules && Object.keys(blockRules).length > 0) ||
+    items.some((it) => Boolean(it.isBonus));
 
-  for (const item of items) {
-    totalWeight += item.weight;
-    if (hasValidGrade(item.grade)) {
-      rawPoints += (item.grade * item.weight) / 100;
-      gradedWeight += item.weight;
+  if (!hasAdvancedRules) {
+    let rawPoints = 0;
+    let gradedWeight = 0;
+    let totalWeight = 0;
+
+    for (const item of items) {
+      totalWeight += item.weight;
+      if (hasValidGrade(item.grade)) {
+        rawPoints += (item.grade * item.weight) / 100;
+        gradedWeight += item.weight;
+      }
     }
+
+    const remainingWeight = Math.max(0, totalWeight - gradedWeight);
+    const currentAverage = gradedWeight > 0 ? round2((rawPoints * 100) / gradedWeight) : null;
+    const maxPossibleGrade = Math.min(10, round2(rawPoints + (remainingWeight * 10) / 100));
+
+    return {
+      accumulatedPoints: round2(rawPoints),
+      gradedWeight: round1(gradedWeight),
+      totalWeight: round1(totalWeight),
+      currentAverage,
+      maxPossibleGrade
+    };
   }
 
-  const remainingWeight = Math.max(0, totalWeight - gradedWeight);
-  const currentAverage = gradedWeight > 0 ? round2((rawPoints * 100) / gradedWeight) : null;
-  const maxPossibleGrade = Math.min(10, round2(rawPoints + (remainingWeight * 10) / 100));
+  // Group items by category to apply per-block caps and conditional bonuses accurately
+  const byBlock = new Map<string, GradeItem[]>();
+  for (const item of items) {
+    const key = item.category?.trim() || 'Evaluación General';
+    if (!byBlock.has(key)) byBlock.set(key, []);
+    byBlock.get(key)!.push(item);
+  }
+
+  let totalAccPoints = 0;
+  let totalGradedWeight = 0;
+  let totalEffectiveWeight = 0;
+  let totalMaxPoints = 0;
+
+  for (const [blockName, blockItems] of byBlock.entries()) {
+    const rule = findBlockEntry(blockName, blockRules);
+    const res = computeBlockPoints(blockItems, rule, (it) => (hasValidGrade(it.grade) ? it.grade : null));
+    totalAccPoints += res.effectivePoints;
+    totalGradedWeight += res.gradedEffectiveWeight;
+    totalEffectiveWeight += res.effectiveWeight;
+    totalMaxPoints += res.maxPossiblePoints;
+  }
+
+  const currentAverage = totalGradedWeight > 0 ? round2((totalAccPoints * 100) / totalGradedWeight) : null;
 
   return {
-    accumulatedPoints: round2(rawPoints),
-    gradedWeight: round1(gradedWeight),
-    totalWeight: round1(totalWeight),
+    accumulatedPoints: Math.min(10, round2(totalAccPoints)),
+    gradedWeight: round1(totalGradedWeight),
+    totalWeight: round1(totalEffectiveWeight),
     currentAverage,
-    maxPossibleGrade
+    maxPossibleGrade: Math.min(10, round2(totalMaxPoints))
   };
 }
 
@@ -69,20 +294,21 @@ export function evaluateCutoffs(
   minFinalGradeRequired?: number | null,
   blockCutoffs?: Record<string, number>,
   simulatedGrades?: SimulatedGradesMap,
-  fallbackSimulatedScore?: number | null
+  fallbackSimulatedScore?: number | null,
+  blockRules?: Record<string, BlockRule>
 ): CutoffDiagnostic[] {
   const diagnostics: CutoffDiagnostic[] = [];
   const getProjected = (item: GradeItem): number | null => {
     if (hasValidGrade(item.grade)) return item.grade;
     if (simulatedGrades && hasValidGrade(simulatedGrades[item.id])) return simulatedGrades[item.id];
-    if (hasValidGrade(fallbackSimulatedScore)) return fallbackSimulatedScore;
+    if (!item.isBonus && hasValidGrade(fallbackSimulatedScore)) return fallbackSimulatedScore;
     return null;
   };
 
-  // 1. Item-level cutoffs
+  // 1. Item-level cutoffs (never apply mandatory fail cutoffs to bonus items!)
   const itemIdsWithExplicitCutoff = new Set<string>();
   for (const item of items) {
-    if (hasValidGrade(item.minGradeRequired) && item.minGradeRequired > 0) {
+    if (!item.isBonus && hasValidGrade(item.minGradeRequired) && item.minGradeRequired > 0) {
       itemIdsWithExplicitCutoff.add(item.id);
       const req = item.minGradeRequired;
       const realGrade = hasValidGrade(item.grade) ? item.grade : null;
@@ -109,30 +335,25 @@ export function evaluateCutoffs(
     }
   }
 
-  // 2. Block-level cutoffs
-  if (blockCutoffs && Object.keys(blockCutoffs).length > 0) {
-    const groups = groupGradeItems(items, blockCutoffs);
+  // 2. Block-level cutoffs (respecting weightCap and conditional bonuses via computeBlockPoints)
+  const hasAnyBlockCutoff =
+    Boolean(blockCutoffs && Object.keys(blockCutoffs).length > 0) ||
+    Boolean(blockRules && Object.values(blockRules).some((r) => hasValidGrade(r.minGradeRequired)));
+
+  if (hasAnyBlockCutoff) {
+    const groups = groupGradeItems(items, blockCutoffs, blockRules);
     for (const group of groups) {
-      const req = blockCutoffs[group.name];
+      const req = group.minGradeRequired;
       if (!hasValidGrade(req) || req <= 0 || group.totalWeight <= 0) continue;
 
-      let projectedPoints = 0;
-      let projectedWeight = 0;
-      let allHaveProjected = true;
-
-      for (const wrap of group.items) {
-        const g = getProjected(wrap.item);
-        if (g !== null) {
-          projectedPoints += (g * wrap.item.weight) / 100;
-          projectedWeight += wrap.item.weight;
-        } else {
-          allHaveProjected = false;
-        }
-      }
-
+      const groupItemsRaw = group.items.map((w) => w.item);
+      const rule = findBlockEntry(group.name, blockRules);
+      const baseGroupItems = groupItemsRaw.filter((it) => !it.isBonus);
+      const allBaseHaveProjected = baseGroupItems.every((it) => getProjected(it) !== null);
+      const simBlock = computeBlockPoints(groupItemsRaw, rule, getProjected);
       const projectedScore =
-        projectedWeight > 0
-          ? round2((projectedPoints * 100) / (allHaveProjected ? group.totalWeight : projectedWeight))
+        group.totalWeight > 0 && allBaseHaveProjected
+          ? round2((simBlock.effectivePoints * 100) / group.totalWeight)
           : null;
 
       let status: CutoffStatus = 'PENDING';
@@ -140,7 +361,7 @@ export function evaluateCutoffs(
         status = 'MET';
       } else if (group.isCutoffImpossible) {
         status = group.gradedWeight >= group.totalWeight ? 'FAILED' : 'IMPOSSIBLE';
-      } else if (projectedScore !== null && allHaveProjected && projectedScore < req) {
+      } else if (projectedScore !== null && projectedScore < req) {
         status = 'AT_RISK';
       }
 
@@ -229,14 +450,18 @@ export function calculateTargetRequiredGrade(
   items: GradeItem[],
   targetGrade: number,
   minFinalGradeRequired?: number | null,
-  blockCutoffs?: Record<string, number>
+  blockCutoffs?: Record<string, number>,
+  blockRules?: Record<string, BlockRule>
 ): TargetGradeCalculation {
-  const { accumulatedPoints, gradedWeight, maxPossibleGrade } = calculateAccumulatedScore(items);
-  const pendingItems = items.filter((it) => !hasValidGrade(it.grade));
-  const pendingWeightSum = round1(pendingItems.reduce((s, it) => s + it.weight, 0));
-  const remainingWeight = pendingItems.length > 0 ? pendingWeightSum : 0;
+  const { accumulatedPoints, gradedWeight, totalWeight, maxPossibleGrade } = calculateAccumulatedScore(
+    items,
+    blockRules
+  );
+  const pendingItems = items.filter((it) => !it.isBonus && !hasValidGrade(it.grade));
+  const rawRemaining = Math.max(0, round1(totalWeight - gradedWeight));
+  const remainingWeight = pendingItems.length > 0 ? rawRemaining : 0;
 
-  const cutoffDiagnostics = evaluateCutoffs(items, minFinalGradeRequired, blockCutoffs);
+  const cutoffDiagnostics = evaluateCutoffs(items, minFinalGradeRequired, blockCutoffs, undefined, null, blockRules);
   const hasFailedCutoff = cutoffDiagnostics.some((d) => d.status === 'FAILED' || d.status === 'IMPOSSIBLE');
   const failedDiag = cutoffDiagnostics.find((d) => d.status === 'FAILED' || d.status === 'IMPOSSIBLE');
 
@@ -285,8 +510,11 @@ export function calculateTargetRequiredGrade(
   }
 
   // Check block-level cutoffs
-  if (blockCutoffs && Object.keys(blockCutoffs).length > 0) {
-    const groups = groupGradeItems(items, blockCutoffs);
+  if (
+    (blockCutoffs && Object.keys(blockCutoffs).length > 0) ||
+    (blockRules && Object.values(blockRules).some((r) => hasValidGrade(r.minGradeRequired)))
+  ) {
+    const groups = groupGradeItems(items, blockCutoffs, blockRules);
     for (const group of groups) {
       if (group.isCutoffImpossible) {
         blockAlreadyFailed = true;
@@ -340,25 +568,47 @@ export function calculateScenarioSimulation(
   simulatedGrades: SimulatedGradesMap = {},
   fallbackSimulatedScore: number | null = 5.0,
   minFinalGradeRequired?: number | null,
-  blockCutoffs?: Record<string, number>
+  blockCutoffs?: Record<string, number>,
+  blockRules?: Record<string, BlockRule>
 ): ScenarioSimulationResult {
   const cutoff = hasValidGrade(minFinalGradeRequired) ? minFinalGradeRequired : null;
 
-  let totalPoints = 0;
   let simulatedItemCount = 0;
   let pendingUnfilledCount = 0;
 
+  const getSimGrade = (item: GradeItem): number | null => {
+    if (hasValidGrade(item.grade)) return item.grade;
+    if (hasValidGrade(simulatedGrades[item.id])) return simulatedGrades[item.id];
+    if (!item.isBonus && hasValidGrade(fallbackSimulatedScore)) return fallbackSimulatedScore;
+    return null;
+  };
+
   for (const item of items) {
-    if (hasValidGrade(item.grade)) {
-      totalPoints += (item.grade * item.weight) / 100;
-    } else if (hasValidGrade(simulatedGrades[item.id])) {
-      totalPoints += (simulatedGrades[item.id] * item.weight) / 100;
-      simulatedItemCount++;
-    } else if (hasValidGrade(fallbackSimulatedScore)) {
-      totalPoints += (fallbackSimulatedScore * item.weight) / 100;
-      pendingUnfilledCount++;
-    } else {
-      pendingUnfilledCount++;
+    if (hasValidGrade(item.grade)) continue;
+    if (hasValidGrade(simulatedGrades[item.id])) simulatedItemCount++;
+    else if (!item.isBonus) pendingUnfilledCount++;
+  }
+
+  let totalPoints = 0;
+  const hasAdvanced =
+    Boolean(blockRules && Object.keys(blockRules).length > 0) ||
+    items.some((it) => Boolean(it.isBonus));
+
+  if (!hasAdvanced) {
+    for (const item of items) {
+      const g = getSimGrade(item);
+      if (g !== null) totalPoints += (g * item.weight) / 100;
+    }
+  } else {
+    const byBlock = new Map<string, GradeItem[]>();
+    for (const item of items) {
+      const key = item.category?.trim() || 'Evaluación General';
+      if (!byBlock.has(key)) byBlock.set(key, []);
+      byBlock.get(key)!.push(item);
+    }
+    for (const [blockName, blockItems] of byBlock.entries()) {
+      const res = computeBlockPoints(blockItems, findBlockEntry(blockName, blockRules), getSimGrade);
+      totalPoints += res.effectivePoints;
     }
   }
 
@@ -367,7 +617,8 @@ export function calculateScenarioSimulation(
     minFinalGradeRequired,
     blockCutoffs,
     simulatedGrades,
-    fallbackSimulatedScore
+    fallbackSimulatedScore,
+    blockRules
   );
 
   const failedCutoffs = cutoffDiagnostics.filter(
@@ -442,7 +693,12 @@ export interface GradeSubgroup {
 export interface GradeGroup {
   id: string;
   name: string; // Macro Block (e.g. "Teoría", "Prácticas", "Evaluación Continua")
-  totalWeight: number;
+  totalWeight: number;              // Effective weight on final grade (respects weightCap if configured)
+  rawItemsWeight?: number;          // Sum of non-bonus items' weights (may exceed totalWeight when capped)
+  weightCap?: number;               // Optional effective weight cap %
+  retainThreshold?: number;         // Optional 0-10 threshold to retain block for extraordinary exam
+  nonRecoverable?: boolean;         // True if block cannot be recovered in extraordinary exam
+  isCappedReached?: boolean;        // True if assured points already hit the block cap
   gradedWeight: number;
   accumulatedPoints: number;
   blockScore: number;               // Assured score on 0-10 scale within this block (assumes 0 in pending)
@@ -557,7 +813,8 @@ export function decomposeCompositeItems(items: GradeItem[]): GradeItem[] {
  */
 export function groupGradeItems(
   items: GradeItem[],
-  blockCutoffs?: Record<string, number>
+  blockCutoffs?: Record<string, number>,
+  blockRules?: Record<string, BlockRule>
 ): GradeGroup[] {
   const atomicEntries: Array<{ item: GradeItem; originalIndex: number }> = [];
   items.forEach((it, idx) => {
@@ -704,19 +961,46 @@ export function groupGradeItems(
   const result: GradeGroup[] = [];
 
   for (const [groupName, groupData] of groupsMap.entries()) {
-    const totalWeight = round2(groupData.allItems.reduce((s, g) => s + g.item.weight, 0));
-    const graded = groupData.allItems.filter((g) => hasValidGrade(g.item.grade));
-    const gradedWeight = round2(graded.reduce((s, g) => s + g.item.weight, 0));
-    const rawPoints = graded.reduce((s, g) => s + (g.item.grade! * g.item.weight) / 100, 0);
+    const rule = findBlockEntry(groupName, blockRules);
+    const groupRawItems = groupData.allItems.map((g) => g.item);
+    const hasBlockAdvanced = Boolean(rule?.weightCap) || groupRawItems.some((it) => Boolean(it.isBonus));
+
+    const baseGroupItems = groupData.allItems.filter((g) => !g.item.isBonus);
+    const rawItemsWeight = round2(baseGroupItems.reduce((s, g) => s + g.item.weight, 0));
+    const totalWeight =
+      rule && hasValidGrade(rule.weightCap) && rule.weightCap > 0 ? round2(rule.weightCap) : rawItemsWeight;
+
+    const graded = baseGroupItems.filter((g) => hasValidGrade(g.item.grade));
+    const rawGradedWeight = round2(graded.reduce((s, g) => s + g.item.weight, 0));
+    const gradedWeight =
+      hasBlockAdvanced && rawItemsWeight > 0
+        ? round2(Math.min(totalWeight, (rawGradedWeight / rawItemsWeight) * totalWeight))
+        : rawGradedWeight;
+
+    let rawPoints = graded.reduce((s, g) => s + (g.item.grade! * g.item.weight) / 100, 0);
+    let isCappedReached = false;
+    if (hasBlockAdvanced) {
+      const computed = computeBlockPoints(groupRawItems, rule, (it) => (hasValidGrade(it.grade) ? it.grade : null));
+      rawPoints = computed.effectivePoints;
+      isCappedReached = totalWeight > 0 && rawPoints >= totalWeight / 10 - 0.001;
+    }
     const accumulatedPoints = round2(rawPoints);
 
     const blockScore = totalWeight > 0 ? round2((rawPoints * 100) / totalWeight) : 0;
-    const internalScore = gradedWeight > 0 ? round2((rawPoints * 100) / gradedWeight) : null;
+    const internalScore =
+      rawGradedWeight > 0
+        ? round2(
+            (graded.reduce((s, g) => s + (g.item.grade! * g.item.weight) / 100, 0) * 100) / rawGradedWeight
+          )
+        : null;
     const pendingWeight = Math.max(0, totalWeight - gradedWeight);
     const maxPendingBlockScore = totalWeight > 0 ? (pendingWeight / totalWeight) * 10 : 0;
     const maxPossibleBlockScore = Math.min(10, round2(blockScore + maxPendingBlockScore));
 
-    const cutoff = blockCutoffs ? blockCutoffs[groupName] : undefined;
+    const matchedCutoff = findBlockEntry(groupName, blockCutoffs);
+    const cutoff =
+      (hasValidGrade(matchedCutoff) ? matchedCutoff : undefined) ??
+      (rule && hasValidGrade(rule.minGradeRequired) ? rule.minGradeRequired : undefined);
     let isCutoffMet: boolean | undefined = undefined;
     let missingBlockPoints: number | undefined = undefined;
     let requiredGradeInPending: number | null | undefined = undefined;
@@ -765,6 +1049,11 @@ export function groupGradeItems(
       id: groupName.toLowerCase().replace(/[^a-z0-9]/g, '_'),
       name: groupName,
       totalWeight,
+      rawItemsWeight: rawItemsWeight !== totalWeight ? rawItemsWeight : undefined,
+      weightCap: rule?.weightCap,
+      retainThreshold: rule?.retainThreshold,
+      nonRecoverable: rule?.nonRecoverable,
+      isCappedReached,
       gradedWeight,
       accumulatedPoints,
       blockScore,

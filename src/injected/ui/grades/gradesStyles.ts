@@ -407,14 +407,142 @@ export function injectGradesStyles(): void {
     .cg-pill-sim { background: var(--cg-sim-soft); color: var(--cg-sim); border-color: var(--cg-sim-border); }
     .cg-pill-neutral { background: var(--cg-surface-2); color: var(--cg-muted); border-color: var(--cg-border-subtle); }
 
-    /* ===== Bento KPI Strip (3 Clean Cards) ===== */
-    .cg-kpi-grid {
+    /* ===== Cockpit Bento 2+1 (Option 1: Rango + 4 Metas + Consola What-If) ===== */
+    .cg-cockpit-grid {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: 1.75fr 1fr;
       gap: 14px;
     }
     @media (max-width: 960px) {
-      .cg-kpi-grid { grid-template-columns: 1fr; }
+      .cg-cockpit-grid { grid-template-columns: 1fr; }
+    }
+
+    .cg-thermo-wrap {
+      margin: 12px 0 6px 0;
+      position: relative;
+    }
+    .cg-thermo-track {
+      height: 15px;
+      border-radius: 999px;
+      background: var(--cg-surface-2);
+      position: relative;
+      overflow: hidden;
+      border: 1px solid var(--cg-border-subtle);
+    }
+    .cg-thermo-assured {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      background: linear-gradient(90deg, #2563eb, #3b82f6);
+      border-radius: 999px 0 0 999px;
+      transition: width 0.2s ease;
+    }
+    .cg-thermo-projected {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      background: var(--cg-sim-soft);
+      border-right: 2px solid var(--cg-sim);
+      transition: left 0.2s ease, width 0.2s ease;
+    }
+    .cg-thermo-impossible {
+      position: absolute;
+      right: 0;
+      top: 0;
+      bottom: 0;
+      background: repeating-linear-gradient(
+        -45deg,
+        transparent,
+        transparent 4px,
+        rgba(242, 139, 130, 0.24) 4px,
+        rgba(242, 139, 130, 0.24) 8px
+      );
+      border-left: 1px dashed var(--cg-danger);
+    }
+    .cg-thermo-tick {
+      position: absolute;
+      top: -2px;
+      bottom: -2px;
+      width: 1.5px;
+      background: var(--cg-text);
+      opacity: 0.25;
+      pointer-events: none;
+    }
+    .cg-thermo-labels {
+      position: relative;
+      height: 16px;
+      margin-top: 5px;
+      font-size: 10.5px;
+      color: var(--cg-muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .cg-thermo-labels span {
+      position: absolute;
+      transform: translateX(-50%);
+      white-space: nowrap;
+    }
+
+    .cg-meta-matrix {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 9px;
+      margin-top: 10px;
+    }
+    @media (max-width: 720px) {
+      .cg-meta-matrix { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    .cg-meta-cell {
+      background: var(--cg-surface-2);
+      border: 1px solid var(--cg-border-subtle);
+      border-radius: 12px;
+      padding: 9px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 0;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .cg-meta-cell.clickable { cursor: pointer; }
+    .cg-meta-cell.clickable:hover { border-color: var(--cg-accent-border); }
+    .cg-meta-cell.blocked { border-color: var(--cg-warn-border); }
+    .cg-meta-cell.impossible { border-color: var(--cg-danger-border); opacity: 0.85; }
+    .cg-meta-cell.achieved { border-color: var(--cg-success-border); background: var(--cg-success-soft); }
+
+    .cg-meta-custom-input {
+      width: 40px;
+      background: var(--cg-surface);
+      border: 1px solid var(--cg-border);
+      border-radius: 6px;
+      color: var(--cg-text);
+      font-family: var(--cg-font);
+      font-size: 11.5px;
+      font-weight: 700;
+      text-align: center;
+      padding: 1px 3px;
+      outline: none;
+      font-variant-numeric: tabular-nums;
+    }
+    .cg-meta-custom-input:focus { border-color: var(--cg-accent); }
+
+    .cg-presets-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .cg-slider-wrap {
+      position: relative;
+      padding-top: 2px;
+    }
+    .cg-slider-cut-pin {
+      position: absolute;
+      top: 0;
+      bottom: 14px;
+      width: 2px;
+      background: var(--cg-warn);
+      pointer-events: none;
+      border-radius: 2px;
     }
 
     .cg-card {
