@@ -1,5 +1,5 @@
-const GITHUB_LATEST_RELEASE_API = 'https://api.github.com/repos/dukecorse1972/cursa/releases/latest';
-const TRUSTED_RELEASE_PREFIX = 'https://github.com/dukecorse1972/cursa/releases/';
+const GITHUB_LATEST_RELEASE_API = 'https://api.github.com/repos/dukecorse1972/cursa-calendar/releases/latest';
+const TRUSTED_RELEASE_PREFIX = 'https://github.com/dukecorse1972/cursa-calendar/releases/';
 
 export interface UpdateCheckResult {
   version: string;

@@ -9,8 +9,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/dukecorse1972/cursa/releases/download/v1.2.1/Cursa-Setup-1.2.1.exe"><img src="https://img.shields.io/badge/Descargar-Instalador_.exe-2563eb?style=for-the-badge&logo=windows&logoColor=white" alt="Descargar Instalador Windows" /></a>
-  <a href="https://github.com/dukecorse1972/cursa/releases/download/v1.2.1/Cursa-v1.2.1-windows-x64.zip"><img src="https://img.shields.io/badge/Portable-.zip_(x64)-475569?style=for-the-badge&logo=zip&logoColor=white" alt="Descargar Portable" /></a>
+  <a href="https://github.com/dukecorse1972/cursa-calendar/releases/download/v1.2.1/Cursa-Setup-1.2.1.exe"><img src="https://img.shields.io/badge/Descargar-Instalador_.exe-2563eb?style=for-the-badge&logo=windows&logoColor=white" alt="Descargar Instalador Windows" /></a>
+  <a href="https://github.com/dukecorse1972/cursa-calendar/releases/download/v1.2.1/Cursa-v1.2.1-windows-x64.zip"><img src="https://img.shields.io/badge/Portable-.zip_(x64)-475569?style=for-the-badge&logo=zip&logoColor=white" alt="Descargar Portable" /></a>
   <a href="docs/RELEASE_NOTES_v1.2.1.md"><img src="https://img.shields.io/badge/Release-v1.2.1-059669?style=for-the-badge&logo=github&logoColor=white" alt="Notas de Versión" /></a>
 </p>
 
@@ -114,12 +114,12 @@ Selección en 1 clic entre 4 paletas estéticas curadas de papelería universita
 ## 🚀 Instalación y Puesta en Marcha
 
 ### Opción 1: Instalador Oficial (.exe) — Recomendado
-1. Descarga [`Cursa-Setup-1.2.1.exe`](https://github.com/dukecorse1972/cursa/releases/download/v1.2.1/Cursa-Setup-1.2.1.exe) (puedes verificar su integridad con `SHA256SUMS.txt` en GitHub Releases).
+1. Descarga [`Cursa-Setup-1.2.1.exe`](https://github.com/dukecorse1972/cursa-calendar/releases/download/v1.2.1/Cursa-Setup-1.2.1.exe) (puedes verificar su integridad con `SHA256SUMS.txt` en GitHub Releases).
 2. Ejecuta el asistente. Se instala en `%LOCALAPPDATA%\Programs\Cursa` sin requerir permisos de administrador ni ventanas UAC.
 3. Crea accesos directos en el **Escritorio** y en el **Menú de Inicio** automáticamente.
 
 ### Opción 2: Versión Portable (.zip)
-1. Descarga [`Cursa-v1.2.1-windows-x64.zip`](https://github.com/dukecorse1972/cursa/releases/download/v1.2.1/Cursa-v1.2.1-windows-x64.zip).
+1. Descarga [`Cursa-v1.2.1-windows-x64.zip`](https://github.com/dukecorse1972/cursa-calendar/releases/download/v1.2.1/Cursa-v1.2.1-windows-x64.zip).
 2. Descomprime y ejecuta `Cursa.exe` sin instalar ni modificar el registro de Windows *(nota: los datos de sesión y backups se guardan localmente en `%APPDATA%\cursa-desktop` del usuario activo)*.
 
 > **ℹ️ Nota sobre Windows SmartScreen y verificación SHA-256:**
@@ -150,7 +150,7 @@ Selección en 1 clic entre 4 paletas estéticas curadas de papelería universita
 ### Inicio Rápido
 ```bash
 # 1. Clonar el repositorio
-git clone https://github.com/dukecorse1972/cursa.git
+git clone https://github.com/dukecorse1972/cursa-calendar.git
 cd cursa
 
 # 2. Instalar dependencias

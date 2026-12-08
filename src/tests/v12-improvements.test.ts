@@ -336,7 +336,7 @@ describe('27. Cursa v1.2 Improvements Verification Suite', () => {
     assert.equal(isNewerVersion('v2.0.0', '1.9.9'), true);
     assert.equal(isNewerVersion('v1.2.0', '1.2.0'), false);
     assert.equal(isNewerVersion('v1.1.9', '1.2.0'), false);
-    assert.equal(isTrustedReleaseUrl('https://github.com/dukecorse1972/cursa/releases/tag/v1.2.1'), true);
+    assert.equal(isTrustedReleaseUrl('https://github.com/dukecorse1972/cursa-calendar/releases/tag/v1.2.1'), true);
     assert.equal(isTrustedReleaseUrl('https://evil.example.com/cursa/releases/tag/v1.2.1'), false);
   });
 });

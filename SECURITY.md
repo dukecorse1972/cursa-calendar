@@ -13,7 +13,7 @@ Si descubres una vulnerabilidad de seguridad en **Cursa Desktop**, por favor **n
 
 En su lugar, utiliza uno de los siguientes canales privados:
 
-1. **GitHub Private Vulnerability Reporting (Recomendado):** Ve a la pestaña **Security → Advisories → Report a vulnerability** en [github.com/dukecorse1972/cursa/security](https://github.com/dukecorse1972/cursa/security).
+1. **GitHub Private Vulnerability Reporting (Recomendado):** Ve a la pestaña **Security → Advisories → Report a vulnerability** en [github.com/dukecorse1972/cursa-calendar/security](https://github.com/dukecorse1972/cursa-calendar/security).
 2. Incluye en tu reporte:
    - Descripción clara del problema y componente afectado.
    - Pasos mínimos para reproducirlo.

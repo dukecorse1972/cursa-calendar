@@ -76,7 +76,7 @@
   "author": "Dario",
   "repository": {
     "type": "git",
-    "url": "https://github.com/dukecorse1972/cursa.git"
+    "url": "https://github.com/dukecorse1972/cursa-calendar.git"
   },
   "license": "MIT",
   "devDependencies": {

@@ -34,4 +34,4 @@ Cursa solo se comunica directamente desde tu equipo con los siguientes servicios
 
 ## 5. Contacto
 
-Para consultas relacionadas con la privacidad de este proyecto de código abierto, abre un issue o consulta el repositorio oficial en [github.com/dukecorse1972/cursa](https://github.com/dukecorse1972/cursa).
+Para consultas relacionadas con la privacidad de este proyecto de código abierto, abre un issue o consulta el repositorio oficial en [github.com/dukecorse1972/cursa-calendar](https://github.com/dukecorse1972/cursa-calendar).

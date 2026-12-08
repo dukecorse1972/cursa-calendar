@@ -131,7 +131,7 @@ ipcRenderer.on('user-logged-out', () => {
 ipcRenderer.on('cursa-update-available', (_event, info: { version?: string; releaseUrl?: string }) => {
   try {
     if (!info || !info.version || !info.releaseUrl) return;
-    if (!info.releaseUrl.startsWith('https://github.com/dukecorse1972/cursa/releases/')) return;
+    if (!info.releaseUrl.startsWith('https://github.com/dukecorse1972/cursa-calendar/releases/')) return;
     if (window.location.origin !== 'https://calendar.google.com') return;
     const dismissKey = 'cursa_dismissed_update_version';
     if (typeof localStorage !== 'undefined' && localStorage.getItem(dismissKey) === info.version) return;
