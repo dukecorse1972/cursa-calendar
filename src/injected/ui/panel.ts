@@ -7,6 +7,7 @@ import { OnboardingModal } from './onboardingModal';
 import { safeSetInnerHTML } from '../utils/dom';
 import { getIsolatedItem } from '../utils/storage';
 import { t } from '../../shared/i18n';
+import { ThemeManager } from '../theme/ThemeManager';
 
 /**
  * Pure helper determining whether global academic keyboard shortcuts (1, 2, 3, j, k, Ctrl+,)
@@ -100,6 +101,9 @@ export class AcademicPanel {
 
     // 7. Setup injection inside Google's native Settings gear menu
     this.setupSettingsMenuInterception();
+
+    // 7c. Setup empty-slot quick event creation in ENTREGAS_EXAMENES (179)
+    this.setupEmptySlotQuickCreate();
 
     // 7. Subscribe to state updates
     const appState = AppState.getInstance();
@@ -718,10 +722,174 @@ export class AcademicPanel {
         configItem.parentNode?.appendChild(customItem);
       }
 
+      // 084: Inject compact Appearance quick switcher (Light / Dark / Matte Sepia) right below Course Settings
+      if (!document.getElementById('gcal-appearance-menuitem')) {
+        const tm = ThemeManager.getInstance();
+        const activeTheme = tm.getTheme();
+        const themeRow = document.createElement('div');
+        themeRow.id = 'gcal-appearance-menuitem';
+        themeRow.style.cssText = `
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          padding: 6px 16px;
+          font-size: 12px;
+          font-family: 'Google Sans', Roboto, Arial, sans-serif;
+          color: var(--gcal-secondary-text, #5f6368);
+          border-top: 1px solid var(--gcal-border, rgba(128,128,128,0.18));
+          margin-top: 2px;
+        `;
+        safeSetInnerHTML(
+          themeRow,
+          `
+          <span style="font-weight:600;">Apariencia</span>
+          <div style="display:inline-flex;gap:3px;padding:2px;border-radius:8px;background:var(--gcal-surface-hover,rgba(128,128,128,0.12));">
+            <button type="button" data-cursa-theme-pick="LIGHT" title="Claro" style="border:none;border-radius:6px;padding:3px 7px;cursor:pointer;font-size:12px;background:${activeTheme === 'LIGHT' ? 'var(--gcal-selected,#e8f0fe)' : 'transparent'};">☀️</button>
+            <button type="button" data-cursa-theme-pick="DARK" title="Oscuro" style="border:none;border-radius:6px;padding:3px 7px;cursor:pointer;font-size:12px;background:${activeTheme === 'DARK' ? 'var(--gcal-selected,#004a77)' : 'transparent'};">🌙</button>
+            <button type="button" data-cursa-theme-pick="SEPIA" title="Papel Crema mate" style="border:none;border-radius:6px;padding:3px 7px;cursor:pointer;font-size:12px;background:${activeTheme === 'SEPIA' ? 'var(--gcal-selected,#d1c1a3)' : 'transparent'};">📜</button>
+          </div>
+        `
+        );
+        themeRow.querySelectorAll<HTMLButtonElement>('[data-cursa-theme-pick]').forEach((btn) => {
+          btn.addEventListener('click', (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            const mode = btn.getAttribute('data-cursa-theme-pick') as 'LIGHT' | 'DARK' | 'SEPIA';
+            if (mode) {
+              ThemeManager.getInstance().setThemePreference(mode);
+              themeRow.querySelectorAll<HTMLButtonElement>('[data-cursa-theme-pick]').forEach((b) => {
+                const m = b.getAttribute('data-cursa-theme-pick');
+                if (m === mode) {
+                  b.style.background = mode === 'SEPIA' ? '#d1c1a3' : mode === 'DARK' ? '#004a77' : '#e8f0fe';
+                } else {
+                  b.style.background = 'transparent';
+                }
+              });
+            }
+          }, true);
+        });
+        if (customItem.nextSibling) {
+          customItem.parentNode?.insertBefore(themeRow, customItem.nextSibling);
+        } else {
+          customItem.parentNode?.appendChild(themeRow);
+        }
+      }
+
       return true;
     }
 
     return false;
+  }
+
+  /**
+   * 179: Double-click or Alt+Click on an empty calendar grid slot while on ENTREGAS_EXAMENES
+   * opens CreatorModal pre-filled with that exact date and 30-min-snapped time.
+   * Intercepts pointer/mouse events in capture phase so Google Calendar's native quick-create
+   * bubble never fires or conflicts with our academic creator.
+   */
+  private setupEmptySlotQuickCreate(): void {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+    const decodeDateKey = (rawKey: string | null): string | null => {
+      if (!rawKey) return null;
+      const num = parseInt(rawKey, 10);
+      if (isNaN(num) || num <= 0) return null;
+      const year = (num >> 9) + 1970;
+      const month = (num >> 5) & 15;
+      const day = num & 31;
+      if (year < 2000 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) return null;
+      return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    };
+
+    const resolveEmptySlot = (e: MouseEvent): { date: string; startTime: string; endTime: string } | null => {
+      if (e.button !== 0) return null;
+      if (AppState.getInstance().getState().activeTab !== 'ENTREGAS_EXAMENES') return null;
+      const target = e.target as HTMLElement | null;
+      if (!target) return null;
+      if (!target.closest('[role="main"]')) return null;
+      if (
+        target.closest('[data-eventchip]') ||
+        target.closest('[data-eventid]') ||
+        target.closest('[role="button"]') ||
+        target.closest('button, a, input, textarea, select') ||
+        target.closest('[role="dialog"]') ||
+        target.closest('header, nav, [role="complementary"]') ||
+        target.closest('#gcal-academic-creator-modal') ||
+        target.closest('#gcal-academic-detail-modal') ||
+        target.closest('#gcal-onboarding-modal-overlay') ||
+        target.closest('#cursa-grades-view-overlay')
+      ) {
+        return null;
+      }
+
+      const dayCol = target.closest<HTMLElement>('[data-datekey][role="gridcell"], [data-datekey].MGaLHf, [data-datekey]');
+      if (!dayCol) return null;
+      const rect = dayCol.getBoundingClientRect();
+      // Ignore small mini-calendar cells or header chips; weekly/day grid columns are tall (> 300px)
+      if (rect.height < 300) return null;
+
+      const isoDate = decodeDateKey(dayCol.getAttribute('data-datekey'));
+      if (!isoDate) return null;
+
+      const relRatio = Math.min(0.98, Math.max(0, (e.clientY - rect.top) / rect.height));
+      const snappedMinutes = Math.round((relRatio * 24 * 60) / 30) * 30;
+      const startH = Math.min(22, Math.floor(snappedMinutes / 60));
+      const startM = snappedMinutes % 60;
+      const endH = Math.min(23, startH + 2);
+      const startTime = `${String(startH).padStart(2, '0')}:${String(startM).padStart(2, '0')}`;
+      const endTime = `${String(endH).padStart(2, '0')}:${String(startM).padStart(2, '0')}`;
+      return { date: isoDate, startTime, endTime };
+    };
+
+    let lastClick: { time: number; x: number; y: number } | null = null;
+
+    const blockNativeGridMouse = (e: MouseEvent) => {
+      if (!resolveEmptySlot(e)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+
+    const onGridClick = (e: MouseEvent) => {
+      const slot = resolveEmptySlot(e);
+      if (!slot) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+
+      if (e.altKey) {
+        lastClick = null;
+        CreatorModal.getInstance().open(slot);
+        return;
+      }
+
+      const now = Date.now();
+      if (
+        lastClick &&
+        now - lastClick.time <= 450 &&
+        Math.hypot(e.clientX - lastClick.x, e.clientY - lastClick.y) <= 18
+      ) {
+        lastClick = null;
+        CreatorModal.getInstance().open(slot);
+      } else {
+        lastClick = { time: now, x: e.clientX, y: e.clientY };
+      }
+    };
+
+    document.addEventListener('pointerdown', blockNativeGridMouse, true);
+    document.addEventListener('mousedown', blockNativeGridMouse, true);
+    document.addEventListener('mouseup', blockNativeGridMouse, true);
+    document.addEventListener('dblclick', blockNativeGridMouse, true);
+    document.addEventListener('click', onGridClick, true);
+
+    const prevRemover = this.removeEventListeners;
+    this.removeEventListeners = () => {
+      if (prevRemover) prevRemover();
+      document.removeEventListener('pointerdown', blockNativeGridMouse, true);
+      document.removeEventListener('mousedown', blockNativeGridMouse, true);
+      document.removeEventListener('mouseup', blockNativeGridMouse, true);
+      document.removeEventListener('dblclick', blockNativeGridMouse, true);
+      document.removeEventListener('click', onGridClick, true);
+    };
   }
 
   public destroy(): void {

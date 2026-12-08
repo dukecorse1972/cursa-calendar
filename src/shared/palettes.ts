@@ -76,9 +76,99 @@ export const PREDEFINED_PALETTES: ColorPalette[] = [
       { name: 'Morandi Beige', hex: '#D8D3C9' },
       { name: 'Morandi Gray', hex: '#BFBEBD' }
     ]
+  },
+  {
+    id: 'rosepine',
+    name: 'Rosé Pine Dawn',
+    subtitle: 'Editorial suave y cálida para sesiones largas',
+    source: 'Rosé Pine Palette',
+    colors: [
+      { name: 'Foam', hex: '#9CCFD8' },
+      { name: 'Pine', hex: '#56949F' },
+      { name: 'Gold', hex: '#EA9D34' },
+      { name: 'Rose', hex: '#D7827E' },
+      { name: 'Iris', hex: '#907AA9' },
+      { name: 'Love', hex: '#B4637A' },
+      { name: 'Muted', hex: '#9893A5' }
+    ]
+  },
+  {
+    id: 'okabe',
+    name: 'Okabe-Ito (Dalto-Amigable)',
+    subtitle: 'Paleta científica de accesibilidad y alto contraste',
+    source: 'Okabe & Ito Color Universal Design',
+    colors: [
+      { name: 'Sky Blue', hex: '#56B4E9' },
+      { name: 'Bluish Green', hex: '#009E73' },
+      { name: 'Yellow', hex: '#F0E442' },
+      { name: 'Orange', hex: '#E69F00' },
+      { name: 'Reddish Purple', hex: '#CC79A7' },
+      { name: 'Blue', hex: '#0072B2' },
+      { name: 'Vermilion', hex: '#D55E00' }
+    ]
   }
 ];
 
-export function getPaletteById(id: string): ColorPalette {
-  return PREDEFINED_PALETTES.find((p) => p.id === id) || PREDEFINED_PALETTES[0];
+/**
+ * Parses palette hex colors from Coolors.co URLs, Color Hunt URLs, or arbitrary #HEX lists.
+ */
+export function parsePaletteInput(raw: string): string[] | null {
+  const text = (raw || '').trim();
+  if (!text) return null;
+
+  const coolors = text.match(/coolors\.co\/(?:palette\/)?([0-9a-fA-F]{6}(?:-[0-9a-fA-F]{6})+)/i);
+  if (coolors) {
+    return coolors[1].split('-').slice(0, 10).map((h) => `#${h.toUpperCase()}`);
+  }
+
+  const colorHunt = text.match(/colorhunt\.co\/palette\/([0-9a-fA-F]{24})/i);
+  if (colorHunt) {
+    const chunks = colorHunt[1].match(/.{6}/g) || [];
+    return chunks.map((h) => `#${h.toUpperCase()}`);
+  }
+
+  const hexMatches = text.match(/#?[0-9a-fA-F]{6}\b/g);
+  if (hexMatches && hexMatches.length >= 2) {
+    const unique = Array.from(new Set(hexMatches.map((h) => (h.startsWith('#') ? h : `#${h}`).toUpperCase())));
+    if (unique.length >= 2) return unique.slice(0, 10);
+  }
+
+  return null;
+}
+
+export function buildCustomPalette(name: string, hexColors: string[], source: string = 'Coolors.co'): ColorPalette {
+  const cleanName = (name || 'Paleta Personalizada').trim().slice(0, 48) || 'Paleta Personalizada';
+  const validHexes = hexColors
+    .map((h) => (h.startsWith('#') ? h : `#${h}`).toUpperCase())
+    .filter((h) => /^#[0-9A-F]{6}$/.test(h));
+  const finalHexes = validHexes.length >= 2 ? validHexes : PREDEFINED_PALETTES[0].colors.map((c) => c.hex);
+
+  return {
+    id: `custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    name: cleanName,
+    subtitle: `Importada desde ${source}`,
+    source,
+    colors: finalHexes.map((hex, i) => ({ name: `Color ${i + 1}`, hex }))
+  };
+}
+
+export function canDeletePalette(currentAvailableCount: number): boolean {
+  return currentAvailableCount > 1;
+}
+
+export function getAvailablePalettes(
+  customPalettes: ColorPalette[] = [],
+  hiddenPaletteIds: string[] = []
+): ColorPalette[] {
+  const hiddenSet = new Set(hiddenPaletteIds);
+  const combined = [...PREDEFINED_PALETTES, ...customPalettes].filter((p) => !hiddenSet.has(p.id));
+  return combined.length > 0 ? combined : [PREDEFINED_PALETTES[0]];
+}
+
+export function getPaletteById(id: string, customPalettes: ColorPalette[] = []): ColorPalette {
+  return (
+    customPalettes.find((p) => p.id === id) ||
+    PREDEFINED_PALETTES.find((p) => p.id === id) ||
+    PREDEFINED_PALETTES[0]
+  );
 }

@@ -4,6 +4,14 @@ import { safeSetInnerHTML, escapeHtml } from '../utils/dom';
 import { getIsolatedItem, setIsolatedItem, removeIsolatedItem } from '../utils/storage';
 import { AppState } from '../state';
 
+export interface DeletedEventRecord {
+  id: string;
+  deletedAt: number;
+  cloudConfirmed: boolean;
+}
+
+const DELETED_EVENT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+
 export class GoogleCalendarAdapter {
   private static instance: GoogleCalendarAdapter | null = null;
   private observer: MutationObserver | null = null;
@@ -13,6 +21,7 @@ export class GoogleCalendarAdapter {
   private initialSyncDone: boolean = false;
   private chipPollInterval: any = null;
   private deletedEventIds: Set<string> = new Set();
+  private deletedEventRecords: Map<string, DeletedEventRecord> = new Map();
   private selectionListener: (() => void) | null = null;
 
   public static getInstance(): GoogleCalendarAdapter {
@@ -47,16 +56,8 @@ export class GoogleCalendarAdapter {
       }
     } catch (_) {}
 
-    try {
-      const storedDeleted = getIsolatedItem('gcal_deleted_events');
-      if (storedDeleted) {
-        const parsed = JSON.parse(storedDeleted);
-        if (Array.isArray(parsed)) {
-          this.deletedEventIds = new Set(parsed);
-          this.applyDeletedEventsCss();
-        }
-      }
-    } catch (_) {}
+    this.loadDeletedEventsFromStorage();
+    this.pruneStaleDeletedEvents();
 
     this.currentActiveTab = AppState.getInstance().getState().activeTab;
     this.injectCleanLayoutStyles();
@@ -69,6 +70,7 @@ export class GoogleCalendarAdapter {
     if (!this.chipPollInterval && typeof window !== 'undefined') {
       this.chipPollInterval = setInterval(() => {
         this.enhanceAcademicChips();
+        this.renderCalendarHealthBanner();
       }, 3000);
     }
   }
@@ -758,18 +760,263 @@ export class GoogleCalendarAdapter {
   }
 
   /**
+   * Unified edit of an academic event (type EXAMEN <-> ENTREGA, subject, title, date, time, description).
+   */
+  public async editAcademicEvent(
+    eventId: string | undefined,
+    newPayload: AcademicEventPayload,
+    previousType?: EventType
+  ): Promise<boolean> {
+    const desktopApi = (typeof window !== 'undefined' ? (window as any).gcalDesktopAPI : null);
+    if (desktopApi && typeof desktopApi.editAcademicEventBackground === 'function') {
+      const res = await desktopApi.editAcademicEventBackground({
+        eventId,
+        payload: newPayload,
+        previousType
+      });
+      if (res && res.success) {
+        this.applyTabFilter('ENTREGAS_EXAMENES', true);
+        setTimeout(() => {
+          this.triggerGridRefresh();
+        }, 500);
+        return true;
+      }
+      return false;
+    }
+
+    return this.moveAcademicEvent(eventId, newPayload);
+  }
+
+  /**
+   * 080: Inspects sidebar calendar rows to verify whether secondary academic calendars
+   * ("Exámenes" and "Entregas") exist in the active Google account.
+   */
+  public getAcademicCalendarsHealth(): { hydrated: boolean; hasExamenes: boolean; hasEntregas: boolean; missing: string[] } {
+    if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') {
+      return { hydrated: false, hasExamenes: true, hasEntregas: true, missing: [] };
+    }
+    const rows = Array.from(document.querySelectorAll<HTMLElement>('.XXcuqd'));
+    if (rows.length < 2) {
+      return { hydrated: false, hasExamenes: true, hasEntregas: true, missing: [] };
+    }
+    const norm = (s: string) =>
+      s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+    let hasExamenes = false;
+    let hasEntregas = false;
+    for (const row of rows) {
+      const txt = norm((row.textContent || '') + ' ' + (row.getAttribute('aria-label') || ''));
+      if (txt.includes('examen') || txt.includes('exam')) hasExamenes = true;
+      if (txt.includes('entrega') || txt.includes('entegra') || txt.includes('assignment') || txt.includes('deadline')) {
+        hasEntregas = true;
+      }
+    }
+
+    const missing: string[] = [];
+    if (!hasExamenes) missing.push('Exámenes');
+    if (!hasEntregas) missing.push('Entregas');
+    return { hydrated: true, hasExamenes, hasEntregas, missing };
+  }
+
+  /**
+   * 080: Renders a subtle repair banner in Google Calendar's left sidebar when a secondary
+   * academic calendar is missing (and user has not dismissed it or chosen primary-only mode).
+   */
+  public renderCalendarHealthBanner(): void {
+    if (typeof document === 'undefined') return;
+    const existing = document.getElementById('cursa-cal-diag-banner');
+    if (getIsolatedItem('gcal_allow_primary_in_academic') === 'true' || getIsolatedItem('gcal_diag_dismissed') === 'true') {
+      if (existing) existing.remove();
+      return;
+    }
+
+    const health = this.getAcademicCalendarsHealth();
+    if (!health.hydrated || health.missing.length === 0) {
+      if (existing) existing.remove();
+      return;
+    }
+
+    if (existing) return;
+
+    const firstRow = document.querySelector<HTMLElement>('.XXcuqd');
+    const sidebarHost = firstRow?.parentElement?.parentElement || document.querySelector<HTMLElement>('[role="complementary"]');
+    if (!sidebarHost) return;
+
+    const banner = document.createElement('div');
+    banner.id = 'cursa-cal-diag-banner';
+    banner.style.cssText = `
+      margin: 10px 12px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(234, 134, 0, 0.13);
+      border: 1px solid rgba(234, 134, 0, 0.35);
+      color: var(--gcal-text, #e8eaed);
+      font-family: 'Google Sans', Roboto, Arial, sans-serif;
+      font-size: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    `;
+    const missingLabel = health.missing.map((m) => `"${escapeHtml(m)}"`).join(' y ');
+    safeSetInnerHTML(
+      banner,
+      `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+        <strong style="color:#fdd663;">⚠️ Falta ${missingLabel}</strong>
+        <button type="button" id="cursa-diag-dismiss" style="background:none;border:none;color:inherit;opacity:0.7;cursor:pointer;font-size:13px;" title="Ocultar aviso">✕</button>
+      </div>
+      <div style="opacity:0.85;line-height:1.35;">Crea los calendarios secundarios para separar tus exámenes y entregas.</div>
+      <button type="button" id="cursa-diag-repair-btn" style="
+        align-self: flex-start;
+        padding: 5px 10px;
+        border-radius: 8px;
+        border: 1px solid rgba(234, 134, 0, 0.45);
+        background: var(--gcal-surface, #282a2d);
+        color: var(--gcal-text, #e8eaed);
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+      ">Crear ahora</button>
+    `
+    );
+
+    banner.querySelector('#cursa-diag-dismiss')?.addEventListener('click', () => {
+      setIsolatedItem('gcal_diag_dismissed', 'true');
+      banner.remove();
+    });
+    banner.querySelector('#cursa-diag-repair-btn')?.addEventListener('click', async () => {
+      const btn = banner.querySelector('#cursa-diag-repair-btn') as HTMLButtonElement | null;
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Creando…';
+      }
+      const api = (window as any).gcalDesktopAPI;
+      if (api && typeof api.ensureAcademicCalendarsBackground === 'function') {
+        await api.ensureAcademicCalendarsBackground(health.missing);
+        setIsolatedItem('gcal_academic_calendars_ensured', 'true');
+        banner.remove();
+        window.location.reload();
+      }
+    });
+
+    sidebarHost.appendChild(banner);
+  }
+
+  private loadDeletedEventsFromStorage(): void {
+    try {
+      const storedDeleted = getIsolatedItem('gcal_deleted_events');
+      if (!storedDeleted) return;
+      const parsed = JSON.parse(storedDeleted);
+      if (!Array.isArray(parsed)) return;
+
+      const now = Date.now();
+      this.deletedEventIds.clear();
+      this.deletedEventRecords.clear();
+
+      for (const entry of parsed) {
+        if (typeof entry === 'string' && entry.trim()) {
+          // Backwards compatibility with legacy string[] storage
+          const id = entry.trim();
+          this.deletedEventIds.add(id);
+          this.deletedEventRecords.set(id, { id, deletedAt: now, cloudConfirmed: true });
+        } else if (entry && typeof entry === 'object' && typeof entry.id === 'string' && entry.id.trim()) {
+          const id = entry.id.trim();
+          this.deletedEventIds.add(id);
+          this.deletedEventRecords.set(id, {
+            id,
+            deletedAt: typeof entry.deletedAt === 'number' ? entry.deletedAt : now,
+            cloudConfirmed: Boolean(entry.cloudConfirmed)
+          });
+        }
+      }
+      this.applyDeletedEventsCss();
+    } catch (_) {}
+  }
+
+  private persistDeletedEvents(): void {
+    try {
+      const records = Array.from(this.deletedEventRecords.values());
+      setIsolatedItem('gcal_deleted_events', JSON.stringify(records));
+    } catch (_) {}
+  }
+
+  /**
+   * Marks a deleted event as confirmed deleted in Google Calendar cloud (enables safe 30-day pruning).
+   */
+  public confirmEventDeletedInCloud(eventId: string): void {
+    if (!eventId) return;
+    const cleanId = eventId.split(' ')[0].trim();
+    const candidates = [cleanId, eventId.trim()].filter(Boolean);
+    let updated = false;
+    for (const id of candidates) {
+      const rec = this.deletedEventRecords.get(id);
+      if (rec) {
+        rec.cloudConfirmed = true;
+        updated = true;
+      }
+    }
+    if (updated) {
+      this.persistDeletedEvents();
+    }
+  }
+
+  /**
+   * Safely prunes old deleted-event CSS suppression entries ONLY when all 3 conditions hold:
+   * 1. cloudConfirmed === true
+   * 2. deletedAt is older than maxAgeMs (default 30 days)
+   * 3. eventId is not currently present in the DOM
+   */
+  public pruneStaleDeletedEvents(nowMs: number = Date.now(), maxAgeMs: number = DELETED_EVENT_RETENTION_MS): number {
+    let pruned = 0;
+    const toRemove: string[] = [];
+
+    for (const [id, rec] of this.deletedEventRecords.entries()) {
+      if (!rec.cloudConfirmed) continue;
+      if (nowMs - rec.deletedAt <= maxAgeMs) continue;
+
+      let existsInDom = false;
+      if (typeof document !== 'undefined' && typeof document.querySelector === 'function') {
+        try {
+          const safeId = id.replace(/["\\]/g, '');
+          if (safeId.length >= 2 && document.querySelector(`[data-eventid*="${safeId}"]`)) {
+            existsInDom = true;
+          }
+        } catch (_) {}
+      }
+      if (!existsInDom) {
+        toRemove.push(id);
+      }
+    }
+
+    if (toRemove.length > 0) {
+      for (const id of toRemove) {
+        this.deletedEventRecords.delete(id);
+        this.deletedEventIds.delete(id);
+        pruned++;
+      }
+      this.persistDeletedEvents();
+      this.applyDeletedEventsCss();
+    }
+    return pruned;
+  }
+
+  /**
    * Permanently marks an event as deleted, adds real-time CSS suppression rules,
    * purges all matching DOM chips with a smooth animation, and updates persistent storage.
    */
   public markEventDeleted(eventId: string, title?: string, _subject?: string): void {
     if (!eventId) return;
     const cleanId = eventId.split(' ')[0].trim();
-    if (cleanId) this.deletedEventIds.add(cleanId);
-    this.deletedEventIds.add(eventId.trim());
+    const now = Date.now();
+    if (cleanId) {
+      this.deletedEventIds.add(cleanId);
+      this.deletedEventRecords.set(cleanId, { id: cleanId, deletedAt: now, cloudConfirmed: false });
+    }
+    const fullId = eventId.trim();
+    this.deletedEventIds.add(fullId);
+    this.deletedEventRecords.set(fullId, { id: fullId, deletedAt: now, cloudConfirmed: false });
 
-    try {
-      setIsolatedItem('gcal_deleted_events', JSON.stringify(Array.from(this.deletedEventIds)));
-    } catch (_) {}
+    this.persistDeletedEvents();
 
     this.applyDeletedEventsCss();
 

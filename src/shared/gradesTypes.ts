@@ -15,6 +15,9 @@ export interface GradeItem {
   subcategory?: string;           // Sub-topic/module (e.g. "Tema 1", "Tema 2")
   linkedCalendarEventId?: string; // ID of the linked Google Calendar event
   linkedEventTitle?: string;      // Cached title of the linked event
+  inputScaleMode?: '10' | 'pts';  // User-preferred entry scale: 0-10 or item points (weight / 10)
+  rawScore?: number | null;       // Original score entered in rawMax scale to avoid round-trip rounding drift
+  rawMax?: number | null;         // Original denominator (e.g. 3 for 2.5/3)
 }
 
 export interface BlockRule {
@@ -48,6 +51,11 @@ export interface AISyllabusItem {
   subcategory?: string;
 }
 
+export interface AISyllabusAmbiguity {
+  question: string;
+  options: string[];
+}
+
 export interface AISyllabusExtraction {
   subject: string;
   minFinalGradeRequired: number | null;
@@ -55,6 +63,8 @@ export interface AISyllabusExtraction {
   blockRules?: Record<string, BlockRule>;
   items: AISyllabusItem[];
   aiExplanation: string;
+  ambiguities?: AISyllabusAmbiguity[];
+  transcript?: string;
 }
 
 export interface GradesChatTurn {

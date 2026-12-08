@@ -7,6 +7,7 @@ import { AcademicDetailModal } from './ui/detailModal';
 import { OnboardingModal } from './ui/onboardingModal';
 import { GradesModule } from './ui/grades/gradesModule';
 import { FullEditorNavigation } from './ui/fullEditorNavigation';
+import { GeminiGradesService } from './services/geminiGradesService';
 
 let isInitialized = false;
 
@@ -47,6 +48,9 @@ export function initCustomLayer(): void {
       // 5. Initialize Full Editor Navigation (Safe Return from /r/eventedit/)
       const fullEditorNav = FullEditorNavigation.getInstance();
       fullEditorNav.init();
+
+      // 6. Hydrate & migrate Gemini API key to Electron safeStorage (DPAPI)
+      GeminiGradesService.getInstance().initSecureKey().catch(() => {});
 
       isInitialized = true;
       console.log('[GoogleCalendarDesktop] Custom Academic Layer initialized successfully.');

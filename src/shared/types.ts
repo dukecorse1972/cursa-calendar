@@ -13,7 +13,8 @@ export interface AcademicEventPayload {
   time?: string; // HH:MM (backwards compatibility)
 }
 
-export type ThemeMode = 'LIGHT' | 'DARK';
+export type ThemeMode = 'LIGHT' | 'DARK' | 'SEPIA';
+export type ThemePreference = 'AUTO' | ThemeMode;
 
 export interface ThemeTokens {
   background: string;

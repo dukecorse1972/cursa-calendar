@@ -26,10 +26,28 @@ const desktopApi = {
     ipcRenderer.invoke('delete-academic-event-background', eventId),
   moveAcademicEventBackground: (data: { eventId?: string; payload: any }) =>
     ipcRenderer.invoke('move-academic-event-background', data),
+  editAcademicEventBackground: (data: { eventId?: string; payload: any; previousType?: string }) =>
+    ipcRenderer.invoke('edit-academic-event-background', data),
   updateEventDescriptionBackground: (data: { eventId?: string; eventTitle?: string; description: string }) =>
     ipcRenderer.invoke('update-event-description-background', data),
   ensureAcademicCalendarsBackground: (calendarNames?: string[]) =>
     ipcRenderer.invoke('ensure-academic-calendars-background', calendarNames),
+  setSecureGeminiKey: (data: { accountKey?: string; apiKey: string }) =>
+    ipcRenderer.invoke('secure-api-key-set', data),
+  getSecureGeminiKey: (data?: { accountKey?: string }) =>
+    ipcRenderer.invoke('secure-api-key-get', data),
+  deleteSecureGeminiKey: (data?: { accountKey?: string }) =>
+    ipcRenderer.invoke('secure-api-key-delete', data),
+  getSecureGeminiKeyStatus: (data?: { accountKey?: string }) =>
+    ipcRenderer.invoke('secure-api-key-status', data),
+  saveAutoBackup: (jsonContent: string) =>
+    ipcRenderer.invoke('save-auto-backup', jsonContent),
+  getAutoBackupInfo: () =>
+    ipcRenderer.invoke('get-auto-backup-info'),
+  openAutoBackupsFolder: () =>
+    ipcRenderer.invoke('open-auto-backups-folder'),
+  openCoolorsPicker: () =>
+    ipcRenderer.invoke('open-coolors-picker'),
   takeScreenshot: (filePath: string) =>
     ipcRenderer.invoke('take-debug-screenshot', filePath)
 };

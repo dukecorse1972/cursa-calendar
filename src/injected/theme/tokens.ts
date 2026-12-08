@@ -24,6 +24,20 @@ export const DARK_THEME: ThemeTokens = {
   disabled: '#5f6368'
 };
 
+export const SEPIA_THEME: ThemeTokens = {
+  background: '#e2d8c3',
+  surface: '#eae1ce',
+  surfaceHover: '#dad0b9',
+  border: '#bfb196',
+  text: '#2a231c',
+  secondaryText: '#5f5446',
+  accent: '#824d22',
+  selected: '#d1c1a3',
+  disabled: '#8c7f6e'
+};
+
 export function getTokens(mode: ThemeMode): ThemeTokens {
-  return mode === 'DARK' ? DARK_THEME : LIGHT_THEME;
+  if (mode === 'DARK') return DARK_THEME;
+  if (mode === 'SEPIA') return SEPIA_THEME;
+  return LIGHT_THEME;
 }

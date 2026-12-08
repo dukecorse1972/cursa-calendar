@@ -229,7 +229,30 @@ export function saveTermSnapshotToArchive(
 
   archive[termKey] = snapshot;
   saveTermsArchiveMap(archive);
+  scheduleAutoBackup();
   return snapshot;
+}
+
+let autoBackupDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Schedules a debounced rotating disk backup via Electron IPC (no-op in pure Node tests).
+ */
+export function scheduleAutoBackup(): void {
+  if (typeof window === 'undefined') return;
+  const api = (window as any).gcalDesktopAPI;
+  if (!api || typeof api.saveAutoBackup !== 'function') return;
+
+  if (autoBackupDebounceTimer) {
+    clearTimeout(autoBackupDebounceTimer);
+  }
+  autoBackupDebounceTimer = setTimeout(() => {
+    autoBackupDebounceTimer = null;
+    try {
+      const backup = exportPortableBackup();
+      api.saveAutoBackup(JSON.stringify(backup, null, 2)).catch(() => {});
+    } catch (_) {}
+  }, 2500);
 }
 
 export function isTermCompleted(year?: number, period?: number): boolean {

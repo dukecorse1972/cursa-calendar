@@ -50,6 +50,12 @@ export const GRADES_ICONS = {
     svg(`<path d="M9 3h6M10 3v5.4L4.6 17.5A2 2 0 0 0 6.3 20.5h11.4a2 2 0 0 0 1.7-3L14 8.4V3"/>`, size),
   rotateCcw: (size = 13) =>
     svg(`<polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>`, size),
+  rotateCw: (size = 13) =>
+    svg(`<polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.13-9.36L23 10"/>`, size),
+  clock: (size = 14) =>
+    svg(`<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/>`, size),
+  mic: (size = 15) =>
+    svg(`<path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/>`, size),
   scale: (size = 14) =>
     svg(`<path d="M12 3v18M5 7h14M5 7l-2 7h4l-2-7zM19 7l-2 7h4l-2-7z"/>`, size),
   send: (size = 15) =>

@@ -9,11 +9,11 @@ import { getIsolatedItem, setIsolatedItem, removeIsolatedItem } from '../utils/s
 
 const GEMINI_API_KEY_STORAGE_KEY = 'gcal_gemini_api_key';
 
-// Cascade of models: starts with latest 2.5 Flash, falls back to 2.0 Flash and 1.5 Flash if 503 (high demand)
+// Cascade of models: starts with latest 2.5 Flash, falls back to 2.5 Flash-Lite and 2.0 Flash
 const CANDIDATE_MODELS = [
   'gemini-2.5-flash',
-  'gemini-2.0-flash',
-  'gemini-1.5-flash'
+  'gemini-2.5-flash-lite',
+  'gemini-2.0-flash'
 ];
 
 const SYSTEM_PROMPT = `Eres el especialista sénior en evaluación y rendimiento académico universitario de Cursa.
@@ -48,7 +48,9 @@ Reglas obligatorias:
    - NUNCA fusiones dos pruebas evaluables en un solo ítem.
 6. REFINAMIENTO MULTI-TURNO:
    - Si el estudiante pide ajustes sobre una propuesta previa o su configuración actual, devuelve la estructura COMPLETA actualizada respetando las notas ya puestas.
-7. En 'aiExplanation', explica en español claro (3-5 líneas): bloques y pesos efectivos (100%), topes/cap aplicados, bonus condicionales, mínimos obligatorios convertidos a 0-10 y reglas de conservación para extraordinaria.`;
+7. En 'aiExplanation', explica en español claro (3-5 líneas): bloques y pesos efectivos (100%), topes/cap aplicados, bonus condicionales, mínimos obligatorios convertidos a 0-10 y reglas de conservación para extraordinaria.
+8. DETECCIÓN DE CONTRADICCIONES ('ambiguities'):
+   - Solo si existe una contradicción matemática real (ej. los pesos dados explícitamente suman >100% sin tope mencionado, o un mínimo obligatorio es ambiguo respecto a su escala), devuelve 1 o 2 preguntas breves en 'ambiguities' con 2-3 opciones concretas de resolución. Si la guía es coherente, devuelve 'ambiguities': [].`;
 
 const RESPONSE_SCHEMA = {
   type: 'OBJECT',
@@ -91,7 +93,23 @@ const RESPONSE_SCHEMA = {
         required: ['name', 'type', 'weight']
       }
     },
-    aiExplanation: { type: 'STRING' }
+    aiExplanation: { type: 'STRING' },
+    transcript: { type: 'STRING', nullable: true },
+    ambiguities: {
+      type: 'ARRAY',
+      nullable: true,
+      items: {
+        type: 'OBJECT',
+        properties: {
+          question: { type: 'STRING' },
+          options: {
+            type: 'ARRAY',
+            items: { type: 'STRING' }
+          }
+        },
+        required: ['question', 'options']
+      }
+    }
   },
   required: ['subject', 'items', 'aiExplanation']
 };
@@ -102,6 +120,8 @@ function parseEsNum(str: string): number {
 
 export class GeminiGradesService {
   private static instance: GeminiGradesService | null = null;
+  private cachedSecureKey: string | null = null;
+  private secureInitPromise: Promise<void> | null = null;
 
   public static getInstance(): GeminiGradesService {
     if (!GeminiGradesService.instance) {
@@ -112,20 +132,266 @@ export class GeminiGradesService {
 
   private constructor() {}
 
+  private getDesktopApi(): any {
+    if (typeof window === 'undefined') return null;
+    return (window as any).gcalDesktopAPI || null;
+  }
+
+  /**
+   * Hydrates the encrypted Gemini API key from Electron safeStorage (Windows DPAPI)
+   * and transparently migrates any legacy plaintext key from localStorage.
+   */
+  public async initSecureKey(): Promise<string> {
+    if (!this.secureInitPromise) {
+      this.secureInitPromise = (async () => {
+        const api = this.getDesktopApi();
+        const legacyKey = getIsolatedItem(GEMINI_API_KEY_STORAGE_KEY) || '';
+        if (api && typeof api.getSecureGeminiKey === 'function') {
+          try {
+            const res = await api.getSecureGeminiKey();
+            if (res && res.success && res.apiKey) {
+              this.cachedSecureKey = res.apiKey;
+              if (legacyKey) {
+                removeIsolatedItem(GEMINI_API_KEY_STORAGE_KEY);
+              }
+              return;
+            }
+            if (legacyKey && typeof api.setSecureGeminiKey === 'function') {
+              const mig = await api.setSecureGeminiKey({ apiKey: legacyKey });
+              if (mig && mig.success) {
+                this.cachedSecureKey = legacyKey;
+                removeIsolatedItem(GEMINI_API_KEY_STORAGE_KEY);
+                return;
+              }
+            }
+          } catch (_) {}
+        }
+        if (legacyKey) {
+          this.cachedSecureKey = legacyKey;
+        }
+      })();
+    }
+    await this.secureInitPromise;
+    return this.getApiKey();
+  }
+
   public getApiKey(): string {
+    if (this.cachedSecureKey) return this.cachedSecureKey;
     return getIsolatedItem(GEMINI_API_KEY_STORAGE_KEY) || '';
   }
 
   public setApiKey(key: string): void {
-    setIsolatedItem(GEMINI_API_KEY_STORAGE_KEY, key.trim());
+    const clean = key.trim();
+    this.cachedSecureKey = clean;
+    const api = this.getDesktopApi();
+    if (api && typeof api.setSecureGeminiKey === 'function') {
+      api.setSecureGeminiKey({ apiKey: clean }).then((res: any) => {
+        if (res && res.success) {
+          removeIsolatedItem(GEMINI_API_KEY_STORAGE_KEY);
+        } else {
+          setIsolatedItem(GEMINI_API_KEY_STORAGE_KEY, clean);
+        }
+      }).catch(() => {
+        setIsolatedItem(GEMINI_API_KEY_STORAGE_KEY, clean);
+      });
+      return;
+    }
+    setIsolatedItem(GEMINI_API_KEY_STORAGE_KEY, clean);
   }
 
   public removeApiKey(): void {
+    this.cachedSecureKey = '';
+    const api = this.getDesktopApi();
+    if (api && typeof api.deleteSecureGeminiKey === 'function') {
+      api.deleteSecureGeminiKey().catch(() => {});
+    }
     removeIsolatedItem(GEMINI_API_KEY_STORAGE_KEY);
   }
 
   public hasApiKey(): boolean {
     return Boolean(this.getApiKey());
+  }
+
+  /**
+   * 224: Extracts syllabus directly from a short voice note (audio/webm or audio/ogg)
+   * using Gemini 2.5 Flash multimodal inlineData.
+   */
+  public async extractSyllabusFromAudio(
+    subjectName: string,
+    base64Audio: string,
+    mimeType: string = 'audio/webm',
+    currentConfig?: SubjectGradesConfig | null
+  ): Promise<AISyllabusExtraction> {
+    const apiKey = await this.initSecureKey();
+    if (!apiKey) {
+      throw new Error('Necesitas configurar tu clave gratuita de Gemini API para usar notas de voz.');
+    }
+
+    // Gemini inlineData rejects codec parameters like "audio/webm;codecs=opus" -> keep clean base MIME type
+    const cleanMime = (mimeType || 'audio/webm').split(';')[0].trim() || 'audio/webm';
+
+    const contextText =
+      currentConfig && currentConfig.items.length > 0
+        ? `Asignatura: "${subjectName}".\nConfiguración actual del estudiante (conservar notas ya obtenidas salvo indicación contraria):\n${JSON.stringify({
+            minFinalGradeRequired: currentConfig.minFinalGradeRequired ?? null,
+            blockCutoffs: currentConfig.blockCutoffs ?? {},
+            blockRules: currentConfig.blockRules ?? {},
+            items: currentConfig.items.map((it) => ({
+              name: it.name,
+              type: it.type,
+              weight: it.weight,
+              grade: it.grade,
+              minGradeRequired: it.minGradeRequired ?? null,
+              isBonus: it.isBonus ?? false,
+              bonusConditionMinScore: it.bonusConditionMinScore ?? null,
+              category: it.category ?? null,
+              subcategory: it.subcategory ?? null,
+              dateHint: it.dateHint ?? null
+            }))
+          })}\n\nEscucha la nota de voz del estudiante, transcribe literalmente lo que dice en el campo "transcript" y actualiza la estructura de evaluación cumpliendo el esquema JSON requerido.`
+        : `Asignatura: "${subjectName}". Escucha la nota de voz del estudiante donde explica cómo evalúa el profesor, transcribe literalmente lo que dice en el campo "transcript" y extrae la estructura formal de evaluación cumpliendo el esquema JSON requerido.`;
+
+    const payload = {
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            { text: contextText },
+            { inlineData: { mimeType: cleanMime, data: base64Audio } }
+          ]
+        }
+      ],
+      systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+      generationConfig: {
+        temperature: 0.1,
+        responseMimeType: 'application/json',
+        responseSchema: RESPONSE_SCHEMA
+      }
+    };
+
+    let lastStatus = 0;
+    let firstErrorDetail = '';
+    for (let i = 0; i < CANDIDATE_MODELS.length; i++) {
+      const model = CANDIDATE_MODELS[i];
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+      try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 42000);
+        let response: Response;
+        try {
+          response = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+            signal: controller.signal
+          });
+        } finally {
+          clearTimeout(timeoutId);
+        }
+
+        lastStatus = response.status;
+
+        if (response.ok) {
+          const data = await response.json();
+          const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (rawText) {
+            const parsed = JSON.parse(rawText) as any;
+            if (!parsed.subject) parsed.subject = subjectName;
+            if (Array.isArray(parsed.items) && parsed.items.length > 0) {
+              const blockCutoffs: Record<string, number> = {};
+              const blockRules: Record<string, BlockRule> = {};
+              if (Array.isArray(parsed.blockRules)) {
+                for (const br of parsed.blockRules) {
+                  if (!br || !br.blockName) continue;
+                  const rule: BlockRule = {};
+                  if (typeof br.weightCap === 'number' && br.weightCap > 0) rule.weightCap = br.weightCap;
+                  if (typeof br.minGradeRequired === 'number' && br.minGradeRequired > 0) {
+                    rule.minGradeRequired = br.minGradeRequired;
+                    blockCutoffs[br.blockName] = br.minGradeRequired;
+                  }
+                  if (typeof br.retainThreshold === 'number' && br.retainThreshold > 0) {
+                    rule.retainThreshold = br.retainThreshold;
+                  }
+                  if (br.nonRecoverable === true) rule.nonRecoverable = true;
+                  if (Object.keys(rule).length > 0) blockRules[br.blockName] = rule;
+                }
+              }
+              for (const item of parsed.items) {
+                const looksBonus = item.isBonus === true || /\b(extra|bonus|adicional|optativ[oa])\b/i.test(item.name || '');
+                if (looksBonus && typeof item.categoryMinGradeRequired === 'number' && item.categoryMinGradeRequired > 0) {
+                  if (typeof item.bonusConditionMinScore !== 'number') {
+                    item.bonusConditionMinScore = item.categoryMinGradeRequired;
+                  }
+                  item.categoryMinGradeRequired = null;
+                  continue;
+                }
+                if (item.category && typeof item.categoryMinGradeRequired === 'number' && item.categoryMinGradeRequired > 0) {
+                  blockCutoffs[item.category] = item.categoryMinGradeRequired;
+                  blockRules[item.category] = {
+                    ...(blockRules[item.category] || {}),
+                    minGradeRequired: item.categoryMinGradeRequired
+                  };
+                }
+              }
+
+              const result: AISyllabusExtraction = {
+                subject: parsed.subject,
+                minFinalGradeRequired: typeof parsed.minFinalGradeRequired === 'number' ? parsed.minFinalGradeRequired : null,
+                blockCutoffs: Object.keys(blockCutoffs).length > 0 ? blockCutoffs : undefined,
+                blockRules: Object.keys(blockRules).length > 0 ? blockRules : undefined,
+                items: parsed.items,
+                aiExplanation: parsed.aiExplanation || '',
+                transcript: typeof parsed.transcript === 'string' && parsed.transcript.trim() ? parsed.transcript.trim() : undefined,
+                ambiguities: Array.isArray(parsed.ambiguities)
+                  ? parsed.ambiguities.filter((a: any) => a && typeof a.question === 'string' && Array.isArray(a.options) && a.options.length > 0)
+                  : undefined
+              };
+              return this.validateAndRepairExtraction(result);
+            }
+          }
+        }
+
+        if (response.status === 401 || response.status === 403) {
+          throw new Error('La clave de API de Gemini no es válida o no tiene permisos.');
+        }
+
+        try {
+          const errBody = await response.json();
+          const apiMsg = errBody?.error?.message;
+          if (apiMsg && !firstErrorDetail) {
+            firstErrorDetail = `${model} (HTTP ${response.status}): ${apiMsg}`;
+          }
+        } catch (_) {
+          if (!firstErrorDetail) firstErrorDetail = `${model} (HTTP ${response.status})`;
+        }
+
+        if (response.status === 503 || response.status === 429 || response.status >= 500) {
+          await new Promise((r) => setTimeout(r, 600));
+          continue;
+        }
+      } catch (err: any) {
+        if (err?.message && err.message.includes('clave de API')) {
+          throw err;
+        }
+        if (!firstErrorDetail && err?.message) {
+          firstErrorDetail = `${model}: ${err.message}`;
+        }
+        await new Promise((r) => setTimeout(r, 400));
+      }
+    }
+
+    if (lastStatus === 503 || firstErrorDetail.includes('503') || /high demand/i.test(firstErrorDetail)) {
+      throw new Error('Los servidores de Google Gemini están saturados en este momento (alta demanda temporal). Espera unos segundos y vuelve a intentarlo.');
+    }
+
+    throw new Error(
+      firstErrorDetail
+        ? `No se pudo procesar el audio con Gemini (${firstErrorDetail}).`
+        : lastStatus
+          ? `No se pudo procesar el audio con Gemini (HTTP ${lastStatus}).`
+          : 'No se pudo conectar con Gemini para procesar el audio. Comprueba tu conexión e inténtalo de nuevo.'
+    );
   }
 
   public async extractSyllabus(subjectName: string, userDescription: string): Promise<AISyllabusExtraction> {
@@ -262,7 +528,11 @@ export class GeminiGradesService {
                 blockCutoffs: Object.keys(blockCutoffs).length > 0 ? blockCutoffs : undefined,
                 blockRules: Object.keys(blockRules).length > 0 ? blockRules : undefined,
                 items: parsed.items,
-                aiExplanation: parsed.aiExplanation || ''
+                aiExplanation: parsed.aiExplanation || '',
+                transcript: typeof parsed.transcript === 'string' && parsed.transcript.trim() ? parsed.transcript.trim() : undefined,
+                ambiguities: Array.isArray(parsed.ambiguities)
+                  ? parsed.ambiguities.filter((a: any) => a && typeof a.question === 'string' && Array.isArray(a.options) && a.options.length > 0)
+                  : undefined
               };
               return this.validateAndRepairExtraction(result);
             }

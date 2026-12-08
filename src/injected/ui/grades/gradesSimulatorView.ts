@@ -19,6 +19,7 @@ import {
   evaluateBonusItemStatus,
   groupGradeItems,
   normalizeWeightsTo100,
+  parseGradeInputValue,
   GradeGroup,
   GradeGroupItem,
   GradeSubgroup
@@ -54,6 +55,9 @@ export class GradesSimulatorView {
   private expandedGroups: Set<string> = new Set();
   private pendingDeleteConfirm: boolean = false;
   private themeUnsubscribe: (() => void) | null = null;
+  private undoStacks: Map<string, SubjectGradesConfig[]> = new Map();
+  private redoStacks: Map<string, SubjectGradesConfig[]> = new Map();
+  private undoKeydownHandler: ((e: KeyboardEvent) => void) | null = null;
 
   public static getInstance(): GradesSimulatorView {
     if (!GradesSimulatorView.instance) {
@@ -71,9 +75,25 @@ export class GradesSimulatorView {
       this.themeUnsubscribe = ThemeManager.getInstance().onThemeChange((mode) => {
         const root = this.containerEl?.querySelector('#cursa-grades-view-root');
         if (root) {
-          root.setAttribute('data-cg-theme', mode === 'DARK' ? 'dark' : 'light');
+          root.setAttribute('data-cg-theme', mode.toLowerCase());
         }
       });
+    }
+    if (!this.undoKeydownHandler && typeof window !== 'undefined') {
+      this.undoKeydownHandler = (e: KeyboardEvent) => {
+        const overlay = document.getElementById('cursa-grades-view-overlay');
+        if (!overlay || overlay.style.display === 'none') return;
+        const tag = (document.activeElement?.tagName || '').toUpperCase();
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'z') {
+          e.preventDefault();
+          this.undo();
+        } else if (e.ctrlKey && (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) {
+          e.preventDefault();
+          this.redo();
+        }
+      };
+      window.addEventListener('keydown', this.undoKeydownHandler);
     }
     const detectedClasses = GoogleCalendarAdapter.getInstance().getDetectedClasses();
     if (detectedClasses.length === 0) {
@@ -144,7 +164,7 @@ export class GradesSimulatorView {
       bodyHtml = this.renderSimulatorContent(adapter, colorMap);
     }
 
-    const themeMode = ThemeManager.getInstance().getTheme() === 'DARK' ? 'dark' : 'light';
+    const themeMode = ThemeManager.getInstance().getTheme().toLowerCase();
 
     safeSetInnerHTML(
       this.containerEl,
@@ -486,6 +506,12 @@ export class GradesSimulatorView {
         </div>
 
         <div class="cg-header-actions">
+          <button id="cursa-grades-undo-btn" type="button" class="cg-btn" style="padding: 0 9px;" ${(this.undoStacks.get(this.activeSubject)?.length || 0) === 0 ? 'disabled' : ''} title="Deshacer (Ctrl+Z)">
+            ${GRADES_ICONS.rotateCcw(14)}
+          </button>
+          <button id="cursa-grades-redo-btn" type="button" class="cg-btn" style="padding: 0 9px;" ${(this.redoStacks.get(this.activeSubject)?.length || 0) === 0 ? 'disabled' : ''} title="Rehacer (Ctrl+Y)">
+            ${GRADES_ICONS.rotateCw(14)}
+          </button>
           <button id="cursa-add-block-btn" type="button" class="cg-btn">
             ${GRADES_ICONS.layers(14)}
             <span>+ Bloque</span>
@@ -504,6 +530,41 @@ export class GradesSimulatorView {
         </div>
       </div>
     `;
+  }
+
+  private pushUndoSnapshot(): void {
+    if (!this.activeSubject || !this.currentConfig) return;
+    const list = this.undoStacks.get(this.activeSubject) || [];
+    list.push(JSON.parse(JSON.stringify(this.currentConfig)));
+    if (list.length > 20) list.shift();
+    this.undoStacks.set(this.activeSubject, list);
+    this.redoStacks.set(this.activeSubject, []);
+  }
+
+  public undo(): boolean {
+    if (!this.activeSubject || !this.currentConfig) return false;
+    const list = this.undoStacks.get(this.activeSubject);
+    if (!list || list.length === 0) return false;
+    const redoList = this.redoStacks.get(this.activeSubject) || [];
+    redoList.push(JSON.parse(JSON.stringify(this.currentConfig)));
+    this.redoStacks.set(this.activeSubject, redoList);
+    this.currentConfig = list.pop()!;
+    saveSubjectGrades(this.currentConfig);
+    this.render();
+    return true;
+  }
+
+  public redo(): boolean {
+    if (!this.activeSubject || !this.currentConfig) return false;
+    const redoList = this.redoStacks.get(this.activeSubject);
+    if (!redoList || redoList.length === 0) return false;
+    const undoList = this.undoStacks.get(this.activeSubject) || [];
+    undoList.push(JSON.parse(JSON.stringify(this.currentConfig)));
+    this.undoStacks.set(this.activeSubject, undoList);
+    this.currentConfig = redoList.pop()!;
+    saveSubjectGrades(this.currentConfig);
+    this.render();
+    return true;
   }
 
   private renderDeleteConfirmBar(subjectName: string): string {
@@ -1065,19 +1126,48 @@ export class GradesSimulatorView {
         </div>
 
         <div class="cg-grade-cell">
-          <input
-            type="number"
-            step="0.05"
-            min="0"
-            max="10"
-            placeholder="${isSimEditing ? 'Sim...' : 'Pend.'}"
-            class="cg-grade-input cursa-item-grade-input ${hasRealGrade ? 'graded' : isSimEditing ? 'simulated' : ''}"
-            data-idx="${originalIndex}"
-            data-item-id="${escapeHtml(item.id)}"
-            data-mode="${isSimEditing ? 'sim' : 'real'}"
-            value="${hasRealGrade ? item.grade : hasSimGrade ? this.simulatedGrades[item.id] : ''}"
-            title="${isSimEditing ? 'Nota simulada (no sobrescribe tus notas reales)' : 'Nota real obtenida (0 - 10)'}"
-          />
+          ${(() => {
+            const scaleMode = item.inputScaleMode === 'pts' ? 'pts' : '10';
+            const maxPts = Math.round((item.weight / 10) * 100) / 100;
+            const rawNumeric = hasRealGrade ? item.grade! : hasSimGrade ? this.simulatedGrades[item.id] : null;
+            let displayVal = '';
+            if (rawNumeric !== null) {
+              if (scaleMode === 'pts') {
+                const useStoredRaw =
+                  hasRealGrade &&
+                  typeof item.rawScore === 'number' &&
+                  typeof item.rawMax === 'number' &&
+                  Math.abs(item.rawMax - maxPts) < 0.01;
+                displayVal = String(useStoredRaw ? item.rawScore : Math.round(((rawNumeric * maxPts) / 10) * 100) / 100);
+              } else {
+                displayVal = String(rawNumeric);
+              }
+            }
+            const titleTxt = isSimEditing
+              ? 'Nota simulada (admite fracciones ej. 2.5/3)'
+              : scaleMode === 'pts'
+                ? `Puntos directos sobre ${maxPts} (equiv. 0-10 automática)`
+                : 'Nota real sobre 10 (también admite fracciones ej. 2.5/3)';
+            return `
+              <input
+                type="text"
+                inputmode="decimal"
+                placeholder="${isSimEditing ? 'Sim...' : scaleMode === 'pts' ? `0–${maxPts}` : 'Pend.'}"
+                class="cg-grade-input cursa-item-grade-input ${hasRealGrade ? 'graded' : isSimEditing ? 'simulated' : ''}"
+                data-idx="${originalIndex}"
+                data-item-id="${escapeHtml(item.id)}"
+                data-mode="${isSimEditing ? 'sim' : 'real'}"
+                value="${displayVal}"
+                title="${escapeHtml(titleTxt)}"
+              />
+              <button
+                type="button"
+                class="cg-scale-toggle cursa-scale-toggle-btn ${scaleMode === 'pts' ? 'pts-mode' : ''}"
+                data-idx="${originalIndex}"
+                title="Alternar entrada entre /10 y puntos directos (/${maxPts})"
+              >${scaleMode === 'pts' ? `/${maxPts}` : '/10'}</button>
+            `;
+          })()}
           ${
             !hasRealGrade
               ? `<button type="button" class="cg-sim-toggle-btn cursa-sim-mode-btn ${isSimEditing ? 'active' : ''}" data-item-id="${escapeHtml(item.id)}" title="${isSimEditing ? 'Volver a modo nota real' : 'Simular nota hipotética (What-If) sin guardarla como real'}">
@@ -1751,17 +1841,42 @@ export class GradesSimulatorView {
       });
     });
 
-    // Dual-Mode Grade / What-If Input (surgical live update, zero focus loss!)
+    // 043: Undo / Redo buttons
+    this.containerEl.querySelector('#cursa-grades-undo-btn')?.addEventListener('click', () => this.undo());
+    this.containerEl.querySelector('#cursa-grades-redo-btn')?.addEventListener('click', () => this.redo());
+
+    // Toggle /10 <-> /pts scale per item
+    this.containerEl.querySelectorAll<HTMLButtonElement>('.cursa-scale-toggle-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = parseInt(btn.getAttribute('data-idx') || '0', 10);
+        if (!this.currentConfig || !this.currentConfig.items[idx]) return;
+        const item = this.currentConfig.items[idx];
+        item.inputScaleMode = item.inputScaleMode === 'pts' ? '10' : 'pts';
+        saveSubjectGrades(this.currentConfig);
+        this.render();
+      });
+    });
+
+    // Dual-Mode Grade / What-If Input (supports /10, /pts direct points & fractions like 2.5/3)
     this.containerEl.querySelectorAll<HTMLInputElement>('.cursa-item-grade-input').forEach((inp) => {
+      inp.addEventListener('focus', () => {
+        if (inp.getAttribute('data-mode') !== 'sim') {
+          this.pushUndoSnapshot();
+        }
+      });
       inp.addEventListener('input', () => {
         const idx = parseInt(inp.getAttribute('data-idx') || '0', 10);
         const itemId = inp.getAttribute('data-item-id') || '';
         const mode = inp.getAttribute('data-mode') || 'real';
         if (!this.currentConfig || !this.currentConfig.items[idx]) return;
 
+        const item = this.currentConfig.items[idx];
         const raw = inp.value.trim();
-        const parsed = raw === '' ? null : parseFloat(raw);
-        const clamped = parsed !== null && !isNaN(parsed) ? Math.max(0, Math.min(10, parsed)) : null;
+        // Wait until fraction denominator is entered if user just typed "2.5/"
+        if (raw.endsWith('/')) return;
+
+        const parsed = parseGradeInputValue(raw, item.weight, item.inputScaleMode === 'pts' ? 'pts' : '10');
+        const clamped = parsed.grade10;
 
         if (mode === 'sim') {
           if (clamped !== null) {
@@ -1772,7 +1887,9 @@ export class GradesSimulatorView {
           inp.classList.toggle('simulated', true);
           this.updateLiveMetricsInPlace();
         } else {
-          this.currentConfig.items[idx].grade = clamped;
+          item.grade = clamped;
+          item.rawScore = parsed.rawScore;
+          item.rawMax = parsed.rawMax;
           if (clamped !== null) {
             delete this.simulatedGrades[itemId];
             this.simInputModeIds.delete(itemId);
@@ -1806,6 +1923,7 @@ export class GradesSimulatorView {
       btn.addEventListener('click', () => {
         const idx = parseInt(btn.getAttribute('data-idx') || '0', 10);
         if (this.currentConfig && this.currentConfig.items[idx]) {
+          this.pushUndoSnapshot();
           const removed = this.currentConfig.items[idx];
           delete this.simulatedGrades[removed.id];
           this.currentConfig.items.splice(idx, 1);

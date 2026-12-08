@@ -44,13 +44,24 @@ export function setupSession(): Session {
     callback({ responseHeaders });
   });
 
-  // Handle permission requests securely (grant notifications only for calendar.google.com, deny all else)
+  // Handle permission requests securely (grant notifications & microphone only for calendar.google.com, deny all else)
   ses.setPermissionRequestHandler((webContents, permission, callback) => {
     const url = webContents.getURL();
-    if (url.startsWith('https://calendar.google.com') && permission === 'notifications') {
+    if (url.startsWith('https://calendar.google.com') && (permission === 'notifications' || permission === 'media')) {
       return callback(true);
     }
     return callback(false);
+  });
+
+  ses.setPermissionCheckHandler((_webContents, permission, requestingOrigin) => {
+    if (
+      requestingOrigin &&
+      requestingOrigin.startsWith('https://calendar.google.com') &&
+      (permission === 'notifications' || permission === 'media')
+    ) {
+      return true;
+    }
+    return false;
   });
 
   return ses;

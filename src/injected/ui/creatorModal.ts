@@ -7,6 +7,15 @@ import { getIsolatedItem, setIsolatedItem } from '../utils/storage';
 import { DAY_NAMES_ES, MONTH_NAMES_ES, DAY_NAMES_EN, MONTH_NAMES_EN, calculateDuration, toISODateString } from '../utils/dateParsers';
 import { t, getLocale } from '../../shared/i18n';
 
+export interface CreatorModalPrefill {
+  type?: EventType;
+  subject?: string;
+  title?: string;
+  date?: string; // YYYY-MM-DD
+  startTime?: string; // HH:MM
+  endTime?: string; // HH:MM
+}
+
 export class CreatorModal {
   private static instance: CreatorModal | null = null;
   private modalOverlay: HTMLElement | null = null;
@@ -28,9 +37,10 @@ export class CreatorModal {
 
   private constructor() {}
 
-  public open(): void {
+  public open(prefill?: CreatorModalPrefill): void {
     if (this.modalOverlay) {
       this.refreshSubjects();
+      this.applyPrefill(prefill);
       this.modalOverlay.style.display = 'flex';
       this.focusTrapCleanup = setupFocusTrap(this.modalOverlay);
       const card = this.modalOverlay.querySelector('#gcal-creator-card') as HTMLElement;
@@ -42,6 +52,44 @@ export class CreatorModal {
     }
 
     this.render();
+    if (prefill) {
+      this.applyPrefill(prefill);
+    }
+  }
+
+  private applyPrefill(prefill?: CreatorModalPrefill): void {
+    if (!prefill || !this.modalOverlay) return;
+    if (prefill.type === 'EXAMEN' || prefill.type === 'ENTREGA') {
+      const btnId = prefill.type === 'EXAMEN' ? '#gcal-type-examen' : '#gcal-type-entrega';
+      (this.modalOverlay.querySelector(btnId) as HTMLButtonElement | null)?.click?.();
+    }
+    if (prefill.subject) {
+      const select = this.modalOverlay.querySelector('#gcal-field-subject') as HTMLSelectElement | null;
+      if (select && Array.from(select.options).some((o) => o.value === prefill.subject)) {
+        select.value = prefill.subject;
+        this.selectedSubject = prefill.subject;
+      }
+    }
+    if (prefill.title !== undefined) {
+      const titleInput = this.modalOverlay.querySelector('#gcal-field-title') as HTMLInputElement | null;
+      if (titleInput) titleInput.value = prefill.title;
+    }
+    if (prefill.date && /^\d{4}-\d{2}-\d{2}$/.test(prefill.date)) {
+      const [y, m, d] = prefill.date.split('-').map(Number);
+      this.selectedDate = new Date(y, m - 1, d);
+      this.viewDate = new Date(y, m - 1, 1);
+      const dateDisplay = this.modalOverlay.querySelector('#gcal-selected-date-display') as HTMLElement | null;
+      if (dateDisplay) dateDisplay.textContent = this.formatDateDisplay(this.selectedDate);
+    }
+    if (prefill.startTime) {
+      const startInput = this.modalOverlay.querySelector('#gcal-field-start-time') as HTMLInputElement | null;
+      if (startInput) startInput.value = prefill.startTime;
+    }
+    if (prefill.endTime) {
+      const endInput = this.modalOverlay.querySelector('#gcal-field-end-time') as HTMLInputElement | null;
+      if (endInput) endInput.value = prefill.endTime;
+    }
+    this.updateDuration();
   }
 
   public close(): void {
