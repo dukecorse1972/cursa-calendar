@@ -10,9 +10,7 @@ function createShortcuts() {
   const localAppData = process.env.LOCALAPPDATA || path.join(process.env.USERPROFILE || '', 'AppData', 'Local');
   const possibleExes = [
     path.join(localAppData, 'Programs', 'Cursa', 'Cursa.exe'),
-    path.join(projectRoot, 'release', 'win-unpacked', 'Cursa.exe'),
-    path.join(projectRoot, 'release', 'win-unpacked', 'Cursa Desktop.exe'),
-    path.join(projectRoot, 'release', 'win-unpacked', 'AcademiCal Desktop.exe')
+    path.join(projectRoot, 'release', 'win-unpacked', 'Cursa.exe')
   ];
 
   let targetExe = electronExe;
