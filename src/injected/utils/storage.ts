@@ -62,6 +62,12 @@ function cacheSessionUserIdentifier(emailId: string): void {
   } catch (_) {}
 }
 
+const LEGACY_OWNER_KEY = 'gcal_legacy_storage_owner';
+
+export function getActiveAccountKey(): string {
+  return getActiveUserIdentifier() || 'default';
+}
+
 export function clearSessionAccountCache(): void {
   try {
     if (typeof sessionStorage !== 'undefined') {
@@ -78,7 +84,7 @@ export function clearSessionAccountCache(): void {
       const transientKeys: string[] = [];
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
-        if (k && /^gcal_u\d+_/.test(k)) {
+        if (k && (/^gcal_u\d+_/.test(k) || k === 'gcal_active_tab')) {
           transientKeys.push(k);
         }
       }
@@ -95,12 +101,32 @@ export function getIsolatedKey(baseKey: string, customUserId?: string | null): s
 export function getIsolatedItem(baseKey: string, customUserId?: string | null): string | null {
   if (typeof localStorage === 'undefined') return null;
   try {
+    const userId = customUserId !== undefined ? (customUserId || '') : getActiveUserIdentifier();
     const isolatedKey = getIsolatedKey(baseKey, customUserId);
     const isolatedVal = localStorage.getItem(isolatedKey);
     if (isolatedVal !== null) return isolatedVal;
 
-    // Fallback to legacy un-prefixed key
-    return localStorage.getItem(baseKey);
+    if (!userId || isolatedKey === baseKey) {
+      return localStorage.getItem(baseKey);
+    }
+
+    // Safe one-time legacy fallback: only the first account to claim un-prefixed legacy keys
+    // inherits them, preventing cross-account data leaks while preserving 100% of existing user data.
+    const legacyOwner = localStorage.getItem(LEGACY_OWNER_KEY);
+    if (legacyOwner && legacyOwner !== userId) {
+      return null;
+    }
+
+    const legacyVal = localStorage.getItem(baseKey);
+    if (legacyVal !== null) {
+      if (!legacyOwner) {
+        localStorage.setItem(LEGACY_OWNER_KEY, userId);
+      }
+      localStorage.setItem(isolatedKey, legacyVal);
+      return legacyVal;
+    }
+
+    return null;
   } catch {
     return null;
   }
@@ -121,9 +147,11 @@ export function setIsolatedItem(baseKey: string, value: string, customUserId?: s
 export function removeIsolatedItem(baseKey: string, customUserId?: string | null): void {
   if (typeof localStorage === 'undefined') return;
   try {
+    const userId = customUserId !== undefined ? (customUserId || '') : getActiveUserIdentifier();
     const isolatedKey = getIsolatedKey(baseKey, customUserId);
     localStorage.removeItem(isolatedKey);
-    if (isolatedKey !== baseKey) {
+    const legacyOwner = localStorage.getItem(LEGACY_OWNER_KEY);
+    if (isolatedKey !== baseKey && (!legacyOwner || legacyOwner === userId)) {
       localStorage.removeItem(baseKey);
     }
   } catch (_) {}

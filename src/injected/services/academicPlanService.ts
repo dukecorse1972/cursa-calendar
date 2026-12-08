@@ -1,7 +1,7 @@
 import { SubjectGradesConfig } from '../../shared/gradesTypes';
 import { getPaletteById } from '../../shared/palettes';
 import { getSubjectGrades, saveSubjectGrades, deleteSubjectGrades } from './gradesStorage';
-import { getIsolatedItem, setIsolatedItem } from '../utils/storage';
+import { getIsolatedItem, setIsolatedItem, getActiveAccountKey } from '../utils/storage';
 
 export type PeriodRegime = 'cuatrimestre' | 'semestre' | 'trimestre' | 'anual';
 
@@ -250,7 +250,7 @@ export function scheduleAutoBackup(): void {
     autoBackupDebounceTimer = null;
     try {
       const backup = exportPortableBackup();
-      api.saveAutoBackup(JSON.stringify(backup, null, 2)).catch(() => {});
+      api.saveAutoBackup({ jsonContent: JSON.stringify(backup, null, 2), accountKey: getActiveAccountKey() }).catch(() => {});
     } catch (_) {}
   }, 2500);
 }

@@ -1198,28 +1198,44 @@ export class AcademicDetailModal {
     });
 
     // Save notes
-    saveNotesBtn?.addEventListener('click', () => {
+    saveNotesBtn?.addEventListener('click', async () => {
       if (!notesInput) return;
+      const saveBtnEl = saveNotesBtn as HTMLButtonElement;
       const newNotes = notesInput.value.trim();
       detail.description = newNotes;
 
+      // Always persist locally first so user notes are never lost even if offline
       try {
         const meta = JSON.parse(getIsolatedItem('gcal_academic_meta') || '{}');
         const cleanKey = detail.title.toLowerCase().trim();
         const fullKey = `${cleanKey}_${detail.subject.toLowerCase().trim()}`;
-        meta[cleanKey] = { description: newNotes, subject: detail.subject, type: detail.type };
-        meta[fullKey] = { description: newNotes, subject: detail.subject, type: detail.type };
+        meta[cleanKey] = { ...(meta[cleanKey] || {}), description: newNotes, subject: detail.subject, type: detail.type };
+        meta[fullKey] = { ...(meta[fullKey] || {}), description: newNotes, subject: detail.subject, type: detail.type };
         setIsolatedItem('gcal_academic_meta', JSON.stringify(meta));
       } catch (_) {}
 
-      // Cloud description sync [P2-01]
+      // Cloud description sync [P2-01] with explicit verification (no silent failures)
+      let cloudSynced = true;
       const desktopApi = (typeof window !== 'undefined' ? (window as any).gcalDesktopAPI : null);
       if (desktopApi && typeof desktopApi.updateEventDescriptionBackground === 'function' && detail.eventId) {
-        desktopApi.updateEventDescriptionBackground({
-          eventId: detail.eventId,
-          eventTitle: detail.title,
-          description: newNotes
-        }).catch(() => {});
+        saveBtnEl.disabled = true;
+        const prevBtnText = saveBtnEl.textContent || '💾 Guardar notas';
+        saveBtnEl.textContent = '⏳ Sincronizando...';
+        try {
+          const syncRes = await desktopApi.updateEventDescriptionBackground({
+            eventId: detail.eventId,
+            eventTitle: detail.title,
+            description: newNotes
+          });
+          if (syncRes && syncRes.success === false) {
+            cloudSynced = false;
+          }
+        } catch {
+          cloudSynced = false;
+        } finally {
+          saveBtnEl.disabled = false;
+          saveBtnEl.textContent = prevBtnText;
+        }
       }
 
       // Refresh chips on calendar grid
@@ -1250,7 +1266,11 @@ export class AcademicDetailModal {
       this.isEditingNotes = false;
       if (toggleNotesBtn) toggleNotesBtn.textContent = newNotes ? '✏️ Editar notas' : '+ Añadir notas';
 
-      this.showToast('✓ Notas guardadas correctamente');
+      this.showToast(
+        cloudSynced
+          ? '✓ Notas guardadas y sincronizadas con Google Calendar'
+          : '⚠️ Notas guardadas en local, pero no se pudo sincronizar con Google Calendar'
+      );
     });
 
     // Delete flow
@@ -1538,23 +1558,34 @@ export class AcademicDetailModal {
 
       try {
         const adapter = GoogleCalendarAdapter.getInstance();
-        if (metadataChanged) {
-          await adapter.editAcademicEvent(detail.eventId, newPayload, detail.type);
-        } else {
-          await adapter.moveAcademicEvent(detail.eventId, newPayload);
+        const ok = metadataChanged
+          ? await adapter.editAcademicEvent(detail.eventId, newPayload, detail.type)
+          : await adapter.moveAcademicEvent(detail.eventId, newPayload);
+
+        if (!ok) {
+          throw new Error('Google Calendar no confirmó el guardado de los cambios');
         }
 
-        // Update local metadata in isolated storage [P0-03]
+        const opWarning = adapter.getLastOperationWarning();
+
+        // Update local metadata in isolated storage [P0-03], preserving notes under both old & new keys
         try {
           const meta = JSON.parse(getIsolatedItem('gcal_academic_meta') || '{}');
-          const cleanKey = detail.title.toLowerCase().trim();
-          const fullKey = `${cleanKey}_${detail.subject.toLowerCase().trim()}`;
-          const currentEntry = meta[fullKey] || meta[cleanKey] || {};
-          currentEntry.date = newIsoDate;
-          currentEntry.startTime = this.rescheduleStartTime;
-          currentEntry.endTime = this.rescheduleEndTime;
-          meta[cleanKey] = currentEntry;
-          meta[fullKey] = currentEntry;
+          const oldCleanKey = detail.title.toLowerCase().trim();
+          const oldFullKey = `${oldCleanKey}_${detail.subject.toLowerCase().trim()}`;
+          const newCleanKey = nextTitle.toLowerCase().trim();
+          const newFullKey = `${newCleanKey}_${nextSubject.toLowerCase().trim()}`;
+          const currentEntry = {
+            ...(meta[oldFullKey] || meta[oldCleanKey] || {}),
+            subject: nextSubject,
+            type: nextType,
+            description: detail.description,
+            date: newIsoDate,
+            startTime: this.rescheduleStartTime,
+            endTime: this.rescheduleEndTime
+          };
+          meta[newCleanKey] = currentEntry;
+          meta[newFullKey] = currentEntry;
           setIsolatedItem('gcal_academic_meta', JSON.stringify(meta));
         } catch (_) {}
 
@@ -1565,7 +1596,9 @@ export class AcademicDetailModal {
         }
 
         const dateEs = this.formatDateEs(this.rescheduleDate);
-        const toastMsg = `✓ Evento movido a ${dateEs} (${this.rescheduleStartTime} - ${this.rescheduleEndTime})`;
+        const toastMsg = opWarning
+          ? `⚠️ ${opWarning}`
+          : `✓ Evento guardado en ${dateEs} (${this.rescheduleStartTime} - ${this.rescheduleEndTime})`;
         this.showToast(toastMsg);
 
         setTimeout(() => {
@@ -1574,8 +1607,8 @@ export class AcademicDetailModal {
         }, 650);
       } catch (_err: any) {
         confirmMoveBtn.disabled = false;
-        safeSetInnerHTML(confirmMoveBtn, '<span>🚀 Confirmar y Mover</span>');
-        this.showToast('❌ Error al mover el evento');
+        safeSetInnerHTML(confirmMoveBtn, '<span>💾 Guardar cambios</span>');
+        this.showToast('❌ No se pudo guardar en Google Calendar. Revisa tu conexión e inténtalo de nuevo.');
       }
     });
   }

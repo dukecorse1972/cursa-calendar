@@ -1,7 +1,7 @@
 {
   "name": "cursa-desktop",
   "productName": "Cursa",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Desktop companion and academic productivity workstation for Google Calendar on Windows",
   "main": "dist/main/index.js",
   "scripts": {

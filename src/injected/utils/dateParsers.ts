@@ -77,10 +77,44 @@ export interface ParsedDateResult {
   eventDate: Date;
 }
 
-export function parseAcademicDateString(allText: string, sh: number = 9, sm: number = 0): ParsedDateResult {
+function inferYearWithoutExplicitYear(matchedMonth: number, now: Date): number {
+  // 1. Prefer year from active Google Calendar route (/r/week/YYYY/MM/DD, /r/month/YYYY/MM/DD, etc.)
+  try {
+    if (typeof window !== 'undefined' && window.location?.pathname) {
+      const urlMatch = window.location.pathname.match(/\/r\/(?:day|week|month|year|schedule|customday)\/(\d{4})\/(\d{1,2})\//i);
+      if (urlMatch) {
+        const urlYear = parseInt(urlMatch[1], 10);
+        const urlMonth = parseInt(urlMatch[2], 10) - 1;
+        if (urlYear >= 2000 && urlYear <= 2100) {
+          if (urlMonth >= 10 && matchedMonth <= 1) return urlYear + 1;
+          if (urlMonth <= 1 && matchedMonth >= 10) return urlYear - 1;
+          return urlYear;
+        }
+      }
+    }
+  } catch (_) {}
+
+  // 2. Year-boundary rollover heuristic (e.g. viewing January exams in December -> next year)
+  const currentMonth = now.getMonth();
+  const currentYear = now.getFullYear();
+  if (currentMonth >= 10 && matchedMonth <= 1) {
+    return currentYear + 1;
+  }
+  if (currentMonth <= 1 && matchedMonth >= 10) {
+    return currentYear - 1;
+  }
+  return currentYear;
+}
+
+export function parseAcademicDateString(
+  allText: string,
+  sh: number = 9,
+  sm: number = 0,
+  referenceDate: Date = new Date()
+): ParsedDateResult {
   let matchedDay = 0;
   let matchedMonth = 0;
-  let matchedYear = new Date().getFullYear();
+  let matchedYear = referenceDate.getFullYear();
   let hasMatch = false;
 
   // 1. Try Spanish date pattern: "15 de octubre de 2026"
@@ -88,8 +122,8 @@ export function parseAcademicDateString(allText: string, sh: number = 9, sm: num
   if (dateMatch) {
     matchedDay = parseInt(dateMatch[1], 10);
     const monthName = dateMatch[2].toLowerCase();
-    matchedMonth = MONTHS_MAP[monthName] ?? new Date().getMonth();
-    matchedYear = dateMatch[3] ? parseInt(dateMatch[3], 10) : new Date().getFullYear();
+    matchedMonth = MONTHS_MAP[monthName] ?? referenceDate.getMonth();
+    matchedYear = dateMatch[3] ? parseInt(dateMatch[3], 10) : inferYearWithoutExplicitYear(matchedMonth, referenceDate);
     hasMatch = true;
   } else {
     // 2. Try English date patterns: "October 15, 2026" or "15 Oct 2026"
@@ -100,7 +134,7 @@ export function parseAcademicDateString(allText: string, sh: number = 9, sm: num
     if (enMatch1 && MONTHS_MAP[enMatch1[1].toLowerCase()] !== undefined) {
       matchedMonth = MONTHS_MAP[enMatch1[1].toLowerCase()];
       matchedDay = parseInt(enMatch1[2], 10);
-      matchedYear = enMatch1[3] ? parseInt(enMatch1[3], 10) : new Date().getFullYear();
+      matchedYear = enMatch1[3] ? parseInt(enMatch1[3], 10) : inferYearWithoutExplicitYear(matchedMonth, referenceDate);
       hasMatch = true;
     } else {
       const enMatch2 = allText.match(
@@ -109,7 +143,7 @@ export function parseAcademicDateString(allText: string, sh: number = 9, sm: num
       if (enMatch2 && MONTHS_MAP[enMatch2[2].toLowerCase()] !== undefined) {
         matchedDay = parseInt(enMatch2[1], 10);
         matchedMonth = MONTHS_MAP[enMatch2[2].toLowerCase()];
-        matchedYear = enMatch2[3] ? parseInt(enMatch2[3], 10) : new Date().getFullYear();
+        matchedYear = enMatch2[3] ? parseInt(enMatch2[3], 10) : inferYearWithoutExplicitYear(matchedMonth, referenceDate);
         hasMatch = true;
       }
     }

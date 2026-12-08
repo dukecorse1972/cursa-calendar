@@ -4,6 +4,7 @@ import * as fs from 'fs';
 import { DESKTOP_USER_AGENT } from './session';
 import { createMainWindow, getMainWindow, setIsQuitting } from './window';
 import { logger } from '../shared/logger';
+import { createRotatingFileLogSink } from './fileLogger';
 
 // Ensure user session and partition persist identically across dev and packaged executables
 // (Adopts canonical cursa-desktop path while preserving existing user logins if present)
@@ -18,7 +19,17 @@ if (fs.existsSync(legacyUserData1)) {
   persistentUserData = legacyUserData2;
 }
 app.setPath('userData', persistentUserData);
-logger.info('Application starting with userData path:', persistentUserData);
+logger.setSink(createRotatingFileLogSink(path.join(persistentUserData, 'logs')));
+logger.info('App', 'Application starting (Cursa Desktop v' + app.getVersion() + ')');
+
+process.on('uncaughtException', (err) => {
+  logger.error('MainProcess', 'Uncaught exception: ' + (err?.message || String(err)));
+});
+
+process.on('unhandledRejection', (reason) => {
+  const msg = reason instanceof Error ? reason.message : String(reason);
+  logger.error('MainProcess', 'Unhandled promise rejection: ' + msg);
+});
 
 // Set application identity for Windows Start Menu & Taskbar
 app.setName('Cursa');

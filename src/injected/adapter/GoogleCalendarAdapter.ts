@@ -23,6 +23,16 @@ export class GoogleCalendarAdapter {
   private deletedEventIds: Set<string> = new Set();
   private deletedEventRecords: Map<string, DeletedEventRecord> = new Map();
   private selectionListener: (() => void) | null = null;
+  private lastCreateUsedPrimaryFallback: boolean = false;
+  private lastOperationWarning: string | null = null;
+
+  public usedPrimaryFallbackOnLastCreate(): boolean {
+    return this.lastCreateUsedPrimaryFallback;
+  }
+
+  public getLastOperationWarning(): string | null {
+    return this.lastOperationWarning;
+  }
 
   public static getInstance(): GoogleCalendarAdapter {
     if (!GoogleCalendarAdapter.instance) {
@@ -205,11 +215,8 @@ export class GoogleCalendarAdapter {
         #tkQpTb,
         [jsname="tkQpTb"],
         ` : ''}
-
-        /* 7. Sidebar footer: "Términos – Privacidad" */
-        .erDb5d,
-        .erDb5d:has(a[href*="terms"]),
-        .erDb5d:has(a[href*="privacy"]) {
+        /* Keep Google's native Terms & Privacy footer (.erDb5d) visible for legal transparency */
+        .__cursa_placeholder_never_matches__ {
           display: none !important;
         }
 
@@ -694,10 +701,14 @@ export class GoogleCalendarAdapter {
    * Creates an academic event (Examen or Entrega) in Google Calendar.
    */
   public async createAcademicEvent(payload: AcademicEventPayload): Promise<boolean> {
+    this.lastCreateUsedPrimaryFallback = false;
+    this.lastOperationWarning = null;
     const desktopApi = (typeof window !== 'undefined' ? (window as any).gcalDesktopAPI : null);
     if (desktopApi && typeof desktopApi.createAcademicEventBackground === 'function') {
       const res = await desktopApi.createAcademicEventBackground(payload);
       if (res && res.success) {
+        this.lastCreateUsedPrimaryFallback = Boolean(res.usedPrimaryFallback);
+        this.lastOperationWarning = res.warning || null;
         try {
           setIsolatedItem('gcal_allow_primary_in_academic', res.usedPrimaryFallback ? 'true' : 'false');
         } catch (_) {}
@@ -744,16 +755,20 @@ export class GoogleCalendarAdapter {
    * Moves / reschedules an existing academic event to a new date and time.
    */
   public async moveAcademicEvent(oldEventId: string | undefined, newPayload: AcademicEventPayload): Promise<boolean> {
+    this.lastOperationWarning = null;
     const desktopApi = (typeof window !== 'undefined' ? (window as any).gcalDesktopAPI : null);
     if (desktopApi && typeof desktopApi.moveAcademicEventBackground === 'function') {
       const res = await desktopApi.moveAcademicEventBackground({ eventId: oldEventId, payload: newPayload });
       if (res && res.success) {
+        this.lastOperationWarning = res.warning || null;
         this.applyTabFilter('ENTREGAS_EXAMENES', true);
         setTimeout(() => {
           this.triggerGridRefresh();
         }, 500);
         return true;
       }
+      // Do NOT fall back to createAcademicEvent when desktop IPC explicitly failed (prevents duplicates)
+      return false;
     }
 
     return this.createAcademicEvent(newPayload);
@@ -767,6 +782,7 @@ export class GoogleCalendarAdapter {
     newPayload: AcademicEventPayload,
     previousType?: EventType
   ): Promise<boolean> {
+    this.lastOperationWarning = null;
     const desktopApi = (typeof window !== 'undefined' ? (window as any).gcalDesktopAPI : null);
     if (desktopApi && typeof desktopApi.editAcademicEventBackground === 'function') {
       const res = await desktopApi.editAcademicEventBackground({
@@ -775,6 +791,7 @@ export class GoogleCalendarAdapter {
         previousType
       });
       if (res && res.success) {
+        this.lastOperationWarning = res.warning || null;
         this.applyTabFilter('ENTREGAS_EXAMENES', true);
         setTimeout(() => {
           this.triggerGridRefresh();
@@ -892,10 +909,15 @@ export class GoogleCalendarAdapter {
       }
       const api = (window as any).gcalDesktopAPI;
       if (api && typeof api.ensureAcademicCalendarsBackground === 'function') {
-        await api.ensureAcademicCalendarsBackground(health.missing);
-        setIsolatedItem('gcal_academic_calendars_ensured', 'true');
-        banner.remove();
-        window.location.reload();
+        const res = await api.ensureAcademicCalendarsBackground(health.missing);
+        if (res && res.success) {
+          setIsolatedItem('gcal_academic_calendars_ensured', 'true');
+          banner.remove();
+          window.location.reload();
+        } else if (btn) {
+          btn.disabled = false;
+          btn.textContent = 'Reintentar creación';
+        }
       }
     });
 
@@ -1004,7 +1026,7 @@ export class GoogleCalendarAdapter {
    * Permanently marks an event as deleted, adds real-time CSS suppression rules,
    * purges all matching DOM chips with a smooth animation, and updates persistent storage.
    */
-  public markEventDeleted(eventId: string, title?: string, _subject?: string): void {
+  public markEventDeleted(eventId: string, _title?: string, _subject?: string): void {
     if (!eventId) return;
     const cleanId = eventId.split(' ')[0].trim();
     const now = Date.now();
@@ -1020,16 +1042,13 @@ export class GoogleCalendarAdapter {
 
     this.applyDeletedEventsCss();
 
-    // Immediately purge from DOM without waiting for next mutation tick
+    // Immediately purge matching eventId chips from DOM (never match unrelated events solely by title)
     if (typeof document !== 'undefined' && typeof document.querySelectorAll === 'function') {
       const targets = document.querySelectorAll<HTMLElement>('[data-eventchip], [data-eventid]');
       targets.forEach((el) => {
         const id = el.getAttribute('data-eventid') || '';
-        const txt = (el.innerText || '') + ' ' + (el.getAttribute('aria-label') || '');
-        if (
-          (cleanId && (id.includes(cleanId) || txt.includes(cleanId))) ||
-          (title && title.length >= 3 && txt.includes(title.trim()))
-        ) {
+        const matchesById = Boolean(cleanId && id && (id === fullId || id === cleanId || id.includes(cleanId)));
+        if (matchesById) {
           const container = el.closest<HTMLElement>('[data-eventchip]') || el;
           container.style.transition = 'opacity 0.2s ease, transform 0.2s ease';
           container.style.opacity = '0';
@@ -1410,12 +1429,11 @@ export class GoogleCalendarAdapter {
       const allText = `${chip.innerText || ''} ${rawAria} ${ariaHidden}`;
       const chipEventId = (chip.getAttribute('data-eventid') || '').trim();
 
-      // Check if event is marked as deleted; purge immediately and skip
+      // Check if event is marked as deleted by eventId; purge immediately and skip
       if (
         this.deletedEventIds.size > 0 &&
-        Array.from(this.deletedEventIds).some(
-          (delId) => (chipEventId && chipEventId.includes(delId)) || (delId.length >= 4 && allText.includes(delId))
-        )
+        chipEventId &&
+        Array.from(this.deletedEventIds).some((delId) => chipEventId.includes(delId))
       ) {
         chip.style.display = 'none';
         chip.remove();

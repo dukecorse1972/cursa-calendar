@@ -89,11 +89,13 @@ foreach ($feat in $features) {
     $featY += 20
 }
 
-# Footer version
+# Footer version (read dynamically from package.json)
+$pkgJson = Get-Content (Join-Path $PSScriptRoot "..\package.json") -Raw | ConvertFrom-Json
+$appVersion = if ($pkgJson.version) { $pkgJson.version } else { "1.2.0" }
 $versionFont = New-Object System.Drawing.Font("Segoe UI", 8, [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
 $versionBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(148, 163, 184))
 $vRect = New-Object System.Drawing.RectangleF(0, 288, $sidebarWidth, 18)
-$g.DrawString("v1.0.0 * 64-bit", $versionFont, $versionBrush, $vRect, $centerFormat)
+$g.DrawString("v$appVersion * 64-bit", $versionFont, $versionBrush, $vRect, $centerFormat)
 
 $g.Dispose()
 

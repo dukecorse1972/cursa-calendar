@@ -5,7 +5,7 @@ import {
   GradesChatTurn,
   SubjectGradesConfig
 } from '../../shared/gradesTypes';
-import { getIsolatedItem, setIsolatedItem, removeIsolatedItem } from '../utils/storage';
+import { getIsolatedItem, setIsolatedItem, removeIsolatedItem, getActiveAccountKey } from '../utils/storage';
 
 const GEMINI_API_KEY_STORAGE_KEY = 'gcal_gemini_api_key';
 
@@ -145,10 +145,21 @@ export class GeminiGradesService {
     if (!this.secureInitPromise) {
       this.secureInitPromise = (async () => {
         const api = this.getDesktopApi();
+        const accountKey = getActiveAccountKey();
         const legacyKey = getIsolatedItem(GEMINI_API_KEY_STORAGE_KEY) || '';
         if (api && typeof api.getSecureGeminiKey === 'function') {
           try {
-            const res = await api.getSecureGeminiKey();
+            let res = await api.getSecureGeminiKey({ accountKey });
+            // Transparently migrate keys stored under legacy slot (e.g. u0) so no existing user loses their key
+            if ((!res || !res.success || !res.apiKey) && accountKey !== 'default') {
+              const fallbackRes = await api.getSecureGeminiKey();
+              if (fallbackRes && fallbackRes.success && fallbackRes.apiKey) {
+                res = fallbackRes;
+                if (typeof api.setSecureGeminiKey === 'function') {
+                  await api.setSecureGeminiKey({ accountKey, apiKey: fallbackRes.apiKey }).catch(() => {});
+                }
+              }
+            }
             if (res && res.success && res.apiKey) {
               this.cachedSecureKey = res.apiKey;
               if (legacyKey) {
@@ -157,7 +168,7 @@ export class GeminiGradesService {
               return;
             }
             if (legacyKey && typeof api.setSecureGeminiKey === 'function') {
-              const mig = await api.setSecureGeminiKey({ apiKey: legacyKey });
+              const mig = await api.setSecureGeminiKey({ accountKey, apiKey: legacyKey });
               if (mig && mig.success) {
                 this.cachedSecureKey = legacyKey;
                 removeIsolatedItem(GEMINI_API_KEY_STORAGE_KEY);
@@ -184,15 +195,17 @@ export class GeminiGradesService {
     const clean = key.trim();
     this.cachedSecureKey = clean;
     const api = this.getDesktopApi();
+    const accountKey = getActiveAccountKey();
     if (api && typeof api.setSecureGeminiKey === 'function') {
-      api.setSecureGeminiKey({ apiKey: clean }).then((res: any) => {
+      api.setSecureGeminiKey({ accountKey, apiKey: clean }).then((res: any) => {
         if (res && res.success) {
           removeIsolatedItem(GEMINI_API_KEY_STORAGE_KEY);
         } else {
-          setIsolatedItem(GEMINI_API_KEY_STORAGE_KEY, clean);
+          // Do NOT silently downgrade to plaintext localStorage when OS DPAPI fails; keep in session memory only
+          console.warn('[GeminiGradesService] OS encryption unavailable; API key kept in memory for this session only.');
         }
       }).catch(() => {
-        setIsolatedItem(GEMINI_API_KEY_STORAGE_KEY, clean);
+        console.warn('[GeminiGradesService] Failed to persist encrypted API key; kept in memory for this session only.');
       });
       return;
     }
@@ -202,8 +215,9 @@ export class GeminiGradesService {
   public removeApiKey(): void {
     this.cachedSecureKey = '';
     const api = this.getDesktopApi();
+    const accountKey = getActiveAccountKey();
     if (api && typeof api.deleteSecureGeminiKey === 'function') {
-      api.deleteSecureGeminiKey().catch(() => {});
+      api.deleteSecureGeminiKey({ accountKey }).catch(() => {});
     }
     removeIsolatedItem(GEMINI_API_KEY_STORAGE_KEY);
   }
@@ -273,7 +287,7 @@ export class GeminiGradesService {
     let firstErrorDetail = '';
     for (let i = 0; i < CANDIDATE_MODELS.length; i++) {
       const model = CANDIDATE_MODELS[i];
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
       try {
         const controller = new AbortController();
@@ -282,7 +296,10 @@ export class GeminiGradesService {
         try {
           response = await fetch(endpoint, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': apiKey
+            },
             body: JSON.stringify(payload),
             signal: controller.signal
           });
@@ -454,7 +471,7 @@ export class GeminiGradesService {
 
     for (let i = 0; i < CANDIDATE_MODELS.length; i++) {
       const model = CANDIDATE_MODELS[i];
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
       try {
         const controller = new AbortController();
@@ -464,7 +481,10 @@ export class GeminiGradesService {
         try {
           response = await fetch(endpoint, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': apiKey
+            },
             body: JSON.stringify(payload),
             signal: controller.signal
           });

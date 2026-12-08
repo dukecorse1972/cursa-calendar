@@ -11,6 +11,7 @@ export interface LogEntry {
 class Logger {
   private static instance: Logger | null = null;
   private isDebugEnabled: boolean = false;
+  private fileSink: ((line: string) => void) | null = null;
 
   public static getInstance(): Logger {
     if (!Logger.instance) {
@@ -32,41 +33,61 @@ class Logger {
     this.isDebugEnabled = enabled;
   }
 
+  public setSink(sink: ((line: string) => void) | null): void {
+    this.fileSink = sink;
+  }
+
   private formatMessage(level: LogLevel, context: string, message: string): string {
-    const time = new Date().toISOString().split('T')[1].replace('Z', '');
+    const time = new Date().toISOString();
     return `[${time}] [${level}] [${context}] ${message}`;
+  }
+
+  private writeToSink(formatted: string): void {
+    if (this.fileSink) {
+      try {
+        this.fileSink(formatted);
+      } catch (_) {}
+    }
   }
 
   public debug(context: string, message: string, data?: any): void {
     if (!this.isDebugEnabled) return;
+    const formatted = this.formatMessage('DEBUG', context, message);
+    this.writeToSink(formatted);
     if (data !== undefined) {
-      console.log(this.formatMessage('DEBUG', context, message), data);
+      console.log(formatted, data);
     } else {
-      console.log(this.formatMessage('DEBUG', context, message));
+      console.log(formatted);
     }
   }
 
   public info(context: string, message: string, data?: any): void {
+    const formatted = this.formatMessage('INFO', context, message);
+    this.writeToSink(formatted);
     if (data !== undefined) {
-      console.log(this.formatMessage('INFO', context, message), data);
+      console.log(formatted, data);
     } else {
-      console.log(this.formatMessage('INFO', context, message));
+      console.log(formatted);
     }
   }
 
   public warn(context: string, message: string, data?: any): void {
+    const formatted = this.formatMessage('WARN', context, message);
+    this.writeToSink(formatted);
     if (data !== undefined) {
-      console.warn(this.formatMessage('WARN', context, message), data);
+      console.warn(formatted, data);
     } else {
-      console.warn(this.formatMessage('WARN', context, message));
+      console.warn(formatted);
     }
   }
 
   public error(context: string, message: string, error?: any): void {
+    const formatted = this.formatMessage('ERROR', context, message);
+    this.writeToSink(formatted);
     if (error !== undefined) {
-      console.error(this.formatMessage('ERROR', context, message), error);
+      console.error(formatted, error);
     } else {
-      console.error(this.formatMessage('ERROR', context, message));
+      console.error(formatted);
     }
   }
 }

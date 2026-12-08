@@ -9,14 +9,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/dukecorse1972/cursa/releases/download/v1.1.0/Cursa-Setup-1.1.0.exe"><img src="https://img.shields.io/badge/Descargar-Instalador_.exe-2563eb?style=for-the-badge&logo=windows&logoColor=white" alt="Descargar Instalador Windows" /></a>
-  <a href="https://github.com/dukecorse1972/cursa/releases/download/v1.1.0/Cursa-v1.1.0-windows-x64.zip"><img src="https://img.shields.io/badge/Portable-.zip_(x64)-475569?style=for-the-badge&logo=zip&logoColor=white" alt="Descargar Portable" /></a>
-  <a href="RELEASE_NOTES_v1.1.0.md"><img src="https://img.shields.io/badge/Release-v1.1.0-059669?style=for-the-badge&logo=github&logoColor=white" alt="Notas de Versión" /></a>
+  <a href="https://github.com/dukecorse1972/cursa/releases/download/v1.2.1/Cursa-Setup-1.2.1.exe"><img src="https://img.shields.io/badge/Descargar-Instalador_.exe-2563eb?style=for-the-badge&logo=windows&logoColor=white" alt="Descargar Instalador Windows" /></a>
+  <a href="https://github.com/dukecorse1972/cursa/releases/download/v1.2.1/Cursa-v1.2.1-windows-x64.zip"><img src="https://img.shields.io/badge/Portable-.zip_(x64)-475569?style=for-the-badge&logo=zip&logoColor=white" alt="Descargar Portable" /></a>
+  <a href="docs/RELEASE_NOTES_v1.2.1.md"><img src="https://img.shields.io/badge/Release-v1.2.1-059669?style=for-the-badge&logo=github&logoColor=white" alt="Notas de Versión" /></a>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Versi%C3%B3n-1.1.2-059669?style=flat-square" alt="Versión" />
-  <img src="https://img.shields.io/badge/Tests-115%2F115%20Passing-brightgreen?style=flat-square&logo=node.js&logoColor=white" alt="Tests" />
+  <img src="https://img.shields.io/badge/Versi%C3%B3n-1.2.1-059669?style=flat-square" alt="Versión" />
+  <img src="https://img.shields.io/badge/Tests-133%2F133%20Passing-brightgreen?style=flat-square&logo=node.js&logoColor=white" alt="Tests" />
   <img src="https://img.shields.io/badge/Electron-44.9.3-47848F?style=flat-square&logo=electron&logoColor=white" alt="Electron" />
   <img src="https://img.shields.io/badge/TypeScript-5.9.3-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
   <img src="https://img.shields.io/badge/Licencia-MIT-yellow?style=flat-square" alt="Licencia" />
@@ -114,13 +114,19 @@ Selección en 1 clic entre 4 paletas estéticas curadas de papelería universita
 ## 🚀 Instalación y Puesta en Marcha
 
 ### Opción 1: Instalador Oficial (.exe) — Recomendado
-1. Descarga [`Cursa-Setup-1.1.0.exe`](https://github.com/dukecorse1972/cursa/releases/download/v1.1.0/Cursa-Setup-1.1.0.exe).
+1. Descarga [`Cursa-Setup-1.2.1.exe`](https://github.com/dukecorse1972/cursa/releases/download/v1.2.1/Cursa-Setup-1.2.1.exe) (puedes verificar su integridad con `SHA256SUMS.txt` en GitHub Releases).
 2. Ejecuta el asistente. Se instala en `%LOCALAPPDATA%\Programs\Cursa` sin requerir permisos de administrador ni ventanas UAC.
 3. Crea accesos directos en el **Escritorio** y en el **Menú de Inicio** automáticamente.
 
 ### Opción 2: Versión Portable (.zip)
-1. Descarga [`Cursa-v1.1.0-windows-x64.zip`](https://github.com/dukecorse1972/cursa/releases/download/v1.1.0/Cursa-v1.1.0-windows-x64.zip).
-2. Descomprime y ejecuta `Cursa.exe`. Ideal para llevar en USB sin tocar el sistema.
+1. Descarga [`Cursa-v1.2.1-windows-x64.zip`](https://github.com/dukecorse1972/cursa/releases/download/v1.2.1/Cursa-v1.2.1-windows-x64.zip).
+2. Descomprime y ejecuta `Cursa.exe` sin instalar ni modificar el registro de Windows *(nota: los datos de sesión y backups se guardan localmente en `%APPDATA%\cursa-desktop` del usuario activo)*.
+
+> **ℹ️ Nota sobre Windows SmartScreen y verificación SHA-256:**
+> Cursa es software libre de código abierto sin certificado comercial de firma de código de pago, por lo que Windows SmartScreen puede mostrar el aviso *"Windows protegió su PC — Editor desconocido"* la primera vez. Puedes comprobar la integridad del archivo con `SHA256SUMS.txt` (publicado en cada GitHub Release) antes de pulsar **Más información → Ejecutar de todas formas**:
+> ```powershell
+> Get-FileHash .\Cursa-Setup-1.2.1.exe -Algorithm SHA256
+> ```
 
 ---
 
@@ -129,7 +135,7 @@ Selección en 1 clic entre 4 paletas estéticas curadas de papelería universita
 * **Conexión Directa con Google**: El inicio de sesión se realiza en `accounts.google.com`. Ninguna credencial ni token pasa por servidores intermedios.
 * **Aislamiento Total**: Sesión confinada en una partición protegida de Chromium (`persist:gcal_session`).
 * **Sandbox y Context Isolation**: Procesos web completamente aislados del sistema operativo (`contextIsolation: true`, `sandbox: true`).
-* **Cero Telemetría**: Sin analíticas, sin rastreadores y sin dependencias de red de terceros.
+* **Cero Telemetría**: Sin analíticas, sin rastreadores y sin servidores propios. Consulta nuestra [Política de Privacidad](PRIVACY.md) y nuestra [Política de Seguridad](SECURITY.md).
 
 ---
 

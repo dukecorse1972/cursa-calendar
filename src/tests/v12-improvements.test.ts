@@ -19,11 +19,16 @@ import {
   deleteEncryptedSecret,
   hasEncryptedSecret,
   saveRotatingAutoBackup,
-  getAutoBackupStats
+  getAutoBackupStats,
+  getAccountBackupsDir
 } from '../main/secureStorage';
-import { buildUnifiedEditEventScript } from '../main/gcalAutomation';
+import { buildUnifiedEditEventScript, buildDeleteEventWindowScript } from '../main/gcalAutomation';
 import { GoogleCalendarAdapter } from '../injected/adapter/GoogleCalendarAdapter';
 import { pushSubjectGradesVersion, getSubjectGradesHistory } from '../injected/services/gradesStorage';
+import { getIsolatedItem, setIsolatedItem } from '../injected/utils/storage';
+import { parseAcademicDateString } from '../injected/utils/dateParsers';
+import { sanitizeLogLine, createRotatingFileLogSink } from '../main/fileLogger';
+import { isNewerVersion, isTrustedReleaseUrl } from '../main/updateChecker';
 
 // Minimal localStorage polyfill for Node unit tests
 function installMockLocalStorage(): Map<string, string> {
@@ -220,5 +225,118 @@ describe('27. Cursa v1.2 Improvements Verification Suite', () => {
     } finally {
       (globalThis as any).document = prevDoc;
     }
+  });
+
+  it('P0 [SEC-005]: legacy storage migrates safely to first account without leaking to a second account', () => {
+    const store = installMockLocalStorage();
+    // Simulate pre-existing legacy user data before account isolation
+    store.set('gcal_academic_meta', JSON.stringify({ exam1: { description: 'Temario 1-4' } }));
+
+    // Account A claims legacy data seamlessly (zero data loss)
+    const fromA = getIsolatedItem('gcal_academic_meta', 'alice_uni_es');
+    assert.ok(fromA && fromA.includes('Temario 1-4'));
+
+    // Account B MUST NOT read Account A's legacy data
+    const fromB = getIsolatedItem('gcal_academic_meta', 'bob_gmail_com');
+    assert.equal(fromB, null);
+
+    // Account B writing its own data does not affect Account A
+    setIsolatedItem('gcal_academic_meta', JSON.stringify({ examB: { description: 'Solo Bob' } }), 'bob_gmail_com');
+    assert.ok(getIsolatedItem('gcal_academic_meta', 'alice_uni_es')?.includes('Temario 1-4'));
+    assert.ok(getIsolatedItem('gcal_academic_meta', 'bob_gmail_com')?.includes('Solo Bob'));
+  });
+
+  it('P0 [SEC-005]: account-isolated backups never overwrite another account on the same day', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cursa-p0-bak-'));
+    try {
+      const dirA = getAccountBackupsDir(tmpDir, 'alice_uni_es');
+      const dirB = getAccountBackupsDir(tmpDir, 'bob_gmail_com');
+      assert.notEqual(dirA, dirB);
+
+      const resA = saveRotatingAutoBackup(dirA, JSON.stringify({ schema: 'cursa-portable-backup', owner: 'A' }), '2026-12-08');
+      const resB = saveRotatingAutoBackup(dirB, JSON.stringify({ schema: 'cursa-portable-backup', owner: 'B' }), '2026-12-08');
+      assert.equal(resA.saved, true);
+      assert.equal(resB.saved, true);
+      assert.ok(fs.readFileSync(resA.filePath!, 'utf8').includes('"owner":"A"'));
+      assert.ok(fs.readFileSync(resB.filePath!, 'utf8').includes('"owner":"B"'));
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('P0 [SEC-002]: moveAcademicEvent returns false without calling createAcademicEvent when IPC fails', async () => {
+    const prevWin = (globalThis as any).window;
+    let createCalled = false;
+    try {
+      (globalThis as any).window = {
+        gcalDesktopAPI: {
+          moveAcademicEventBackground: async () => ({ success: false, error: 'Network timeout' }),
+          createAcademicEventBackground: async () => {
+            createCalled = true;
+            return { success: true };
+          }
+        }
+      };
+      const adapter = GoogleCalendarAdapter.getInstance();
+      const ok = await adapter.moveAcademicEvent('evt_123', {
+        type: 'EXAMEN',
+        subject: 'Física',
+        title: 'Final',
+        date: '2026-12-15',
+        startTime: '09:00',
+        endTime: '11:00'
+      });
+      assert.equal(ok, false);
+      assert.equal(createCalled, false);
+    } finally {
+      (globalThis as any).window = prevWin;
+    }
+  });
+
+  it('P0 [SEC-002]: buildDeleteEventWindowScript remains syntactically valid with recurring dialog guard', () => {
+    const script = buildDeleteEventWindowScript();
+    assert.ok(script.includes('todos los eventos'));
+    assert.doesNotThrow(() => new Function(script));
+  });
+
+  it('P1 [SEC-014]: parseAcademicDateString handles Dec->Jan year rollover without explicit year', () => {
+    const dec2026 = new Date(2026, 11, 15); // Dec 15, 2026
+    const janExam = parseAcademicDateString('Examen el 18 de enero a las 10:00', 10, 0, dec2026);
+    assert.equal(janExam.matchedYear, 2027);
+    assert.equal(janExam.isoDate, '2027-01-18');
+
+    const jan2027 = new Date(2027, 0, 5); // Jan 5, 2027
+    const decPast = parseAcademicDateString('Entrega el 20 de diciembre', 9, 0, jan2027);
+    assert.equal(decPast.matchedYear, 2026);
+    assert.equal(decPast.isoDate, '2026-12-20');
+  });
+
+  it('P1 [SEC-013]: sanitizeLogLine redacts API keys, tokens and emails and rotates log files', () => {
+    const redacted = sanitizeLogLine('Error for student@uni.es using AIzaSyTestKey123456789012345 and Bearer tok_abc123');
+    assert.ok(!redacted.includes('student@uni.es'));
+    assert.ok(!redacted.includes('AIzaSyTestKey'));
+    assert.ok(!redacted.includes('tok_abc123'));
+    assert.ok(redacted.includes('[REDACTED_EMAIL]'));
+    assert.ok(redacted.includes('[REDACTED_API_KEY]'));
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cursa-p1-log-'));
+    try {
+      const sink = createRotatingFileLogSink(tmpDir, 60);
+      sink('first log line with enough length to rotate on next write 1234567890');
+      sink('second log line triggers rotation');
+      assert.equal(fs.existsSync(path.join(tmpDir, 'cursa.log')), true);
+      assert.equal(fs.existsSync(path.join(tmpDir, 'cursa.prev.log')), true);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('P1 [SEC-008]: updateChecker semver comparison and trusted release URL validation', () => {
+    assert.equal(isNewerVersion('v1.2.1', '1.2.0'), true);
+    assert.equal(isNewerVersion('v2.0.0', '1.9.9'), true);
+    assert.equal(isNewerVersion('v1.2.0', '1.2.0'), false);
+    assert.equal(isNewerVersion('v1.1.9', '1.2.0'), false);
+    assert.equal(isTrustedReleaseUrl('https://github.com/dukecorse1972/cursa/releases/tag/v1.2.1'), true);
+    assert.equal(isTrustedReleaseUrl('https://evil.example.com/cursa/releases/tag/v1.2.1'), false);
   });
 });

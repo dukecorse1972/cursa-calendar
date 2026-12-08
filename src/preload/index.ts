@@ -40,12 +40,12 @@ const desktopApi = {
     ipcRenderer.invoke('secure-api-key-delete', data),
   getSecureGeminiKeyStatus: (data?: { accountKey?: string }) =>
     ipcRenderer.invoke('secure-api-key-status', data),
-  saveAutoBackup: (jsonContent: string) =>
-    ipcRenderer.invoke('save-auto-backup', jsonContent),
-  getAutoBackupInfo: () =>
-    ipcRenderer.invoke('get-auto-backup-info'),
-  openAutoBackupsFolder: () =>
-    ipcRenderer.invoke('open-auto-backups-folder'),
+  saveAutoBackup: (payload: string | { jsonContent: string; accountKey?: string }) =>
+    ipcRenderer.invoke('save-auto-backup', payload),
+  getAutoBackupInfo: (data?: { accountKey?: string }) =>
+    ipcRenderer.invoke('get-auto-backup-info', data),
+  openAutoBackupsFolder: (data?: { accountKey?: string }) =>
+    ipcRenderer.invoke('open-auto-backups-folder', data),
   openCoolorsPicker: () =>
     ipcRenderer.invoke('open-coolors-picker'),
   takeScreenshot: (filePath: string) =>
@@ -125,4 +125,68 @@ ipcRenderer.on('user-logged-out', () => {
   } catch (err) {
     console.error('[Preload] Error resetting session state on logout:', err);
   }
+});
+
+// 8. Listen for passive GitHub Release update availability notification
+ipcRenderer.on('cursa-update-available', (_event, info: { version?: string; releaseUrl?: string }) => {
+  try {
+    if (!info || !info.version || !info.releaseUrl) return;
+    if (!info.releaseUrl.startsWith('https://github.com/dukecorse1972/cursa/releases/')) return;
+    if (window.location.origin !== 'https://calendar.google.com') return;
+    const dismissKey = 'cursa_dismissed_update_version';
+    if (typeof localStorage !== 'undefined' && localStorage.getItem(dismissKey) === info.version) return;
+    if (document.getElementById('cursa-update-banner')) return;
+
+    const banner = document.createElement('div');
+    banner.id = 'cursa-update-banner';
+    banner.style.cssText = [
+      'position:fixed',
+      'right:18px',
+      'bottom:18px',
+      'z-index:2147483640',
+      'display:flex',
+      'align-items:center',
+      'gap:10px',
+      'padding:10px 14px',
+      'border-radius:12px',
+      'background:var(--gcal-surface, #1e293b)',
+      'color:var(--gcal-text, #f8fafc)',
+      'border:1px solid var(--gcal-accent, #3b82f6)',
+      'box-shadow:0 10px 28px rgba(0,0,0,0.35)',
+      'font-family:"Google Sans",Roboto,Segoe UI,sans-serif',
+      'font-size:12.5px'
+    ].join(';');
+
+    const label = document.createElement('span');
+    label.textContent = `✨ Cursa v${info.version} disponible`;
+    label.style.fontWeight = '600';
+
+    const dlBtn = document.createElement('button');
+    dlBtn.type = 'button';
+    dlBtn.textContent = 'Descargar';
+    dlBtn.style.cssText =
+      'border:none;border-radius:8px;padding:5px 10px;background:var(--gcal-accent,#2563eb);color:#fff;font-size:12px;font-weight:600;cursor:pointer;';
+    dlBtn.addEventListener('click', () => {
+      window.open(info.releaseUrl!, '_blank', 'noopener,noreferrer');
+      banner.remove();
+    });
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.textContent = '✕';
+    closeBtn.title = 'Recordar más tarde';
+    closeBtn.style.cssText =
+      'border:none;background:transparent;color:inherit;opacity:0.7;cursor:pointer;font-size:13px;padding:2px 4px;';
+    closeBtn.addEventListener('click', () => {
+      try {
+        localStorage.setItem(dismissKey, info.version!);
+      } catch (_) {}
+      banner.remove();
+    });
+
+    banner.appendChild(label);
+    banner.appendChild(dlBtn);
+    banner.appendChild(closeBtn);
+    document.body.appendChild(banner);
+  } catch (_) {}
 });

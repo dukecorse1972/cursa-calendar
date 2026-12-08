@@ -1,4 +1,4 @@
-import { app, BrowserWindow, shell, ipcMain, IpcMainInvokeEvent, Session, safeStorage } from 'electron';
+import { app, BrowserWindow, shell, ipcMain, IpcMainInvokeEvent, Session, session, safeStorage } from 'electron';
 import * as path from 'path';
 import * as fs from 'fs';
 import { GOOGLE_CALENDAR_URL } from '../shared/constants';
@@ -9,7 +9,8 @@ import {
   deleteEncryptedSecret,
   hasEncryptedSecret,
   saveRotatingAutoBackup,
-  getAutoBackupStats
+  getAutoBackupStats,
+  getAccountBackupsDir
 } from './secureStorage';
 import { AcademicEventPayload } from '../shared/types';
 import { formatAcademicEvent } from '../shared/formatters';
@@ -24,6 +25,7 @@ import {
 import { logger } from '../shared/logger';
 import { setupTray, destroyTray } from './tray';
 import { setIsQuitting, getIsQuitting } from './lifecycle';
+import { checkForGitHubReleaseUpdate } from './updateChecker';
 import {
   buildSaveEventScript,
   buildDeleteEventWindowScript,
@@ -415,6 +417,8 @@ function setupBackgroundEventCreation(customSession: Session): void {
     }
     return bgTaskQueue.enqueue(async () => {
       const namesToCreate = validateCalendarNames(calendarNames);
+      const created: string[] = [];
+      const failed: string[] = [];
 
       for (const calName of namesToCreate) {
         // Prevent duplicate creation: check if calendar already exists in active mainWindow DOM
@@ -427,6 +431,7 @@ function setupBackgroundEventCreation(customSession: Session): void {
 
         if (alreadyExists) {
           logger.info('EnsureAcademicCalendars', `Secondary calendar "${calName}" already exists. Skipping.`);
+          created.push(calName);
           continue;
         }
 
@@ -447,15 +452,22 @@ function setupBackgroundEventCreation(customSession: Session): void {
         try {
           await bgWindow.loadURL(`https://calendar.google.com/calendar/u/${accountIndex}/r/settings/createcalendar`);
           await bgWindow.webContents.executeJavaScript(buildCreateCalendarScript(calName));
+          created.push(calName);
         } catch (err: any) {
-          logger.warn('EnsureAcademicCalendars', `Background creation note: ${err.message}`);
+          logger.warn('EnsureAcademicCalendars', `Failed to create calendar "${calName}": ${err.message}`);
+          failed.push(calName);
         } finally {
           if (!bgWindow.isDestroyed()) {
             bgWindow.destroy();
           }
         }
       }
-      return { success: true };
+      return {
+        success: failed.length === 0,
+        created,
+        failed,
+        error: failed.length > 0 ? `No se pudieron crear: ${failed.join(', ')}` : undefined
+      };
     }, 'Creando calendarios académicos');
   });
 
@@ -642,32 +654,46 @@ function setupBackgroundEventCreation(customSession: Session): void {
     }
   });
 
-  // ===== 225: Rotating Automatic Backups on Disk =====
-  ipcMain.handle('save-auto-backup', async (event, jsonContent: string) => {
+  // ===== 225: Rotating Automatic Backups on Disk (Account-Isolated) =====
+  ipcMain.handle('save-auto-backup', async (event, payload: string | { jsonContent: string; accountKey?: string }) => {
     if (!isAuthorizedIpcSender(event)) {
       return { saved: false, skippedDuplicate: false, count: 0, totalBytes: 0, error: 'Unauthorized IPC sender' };
     }
     try {
-      return saveRotatingAutoBackup(getBackupsDir(), jsonContent);
+      const jsonContent = typeof payload === 'string' ? payload : payload?.jsonContent;
+      const accountKey =
+        typeof payload === 'object' && payload && typeof payload.accountKey === 'string' && payload.accountKey.trim()
+          ? payload.accountKey
+          : `u${getActiveAccountIndex()}`;
+      const accountDir = getAccountBackupsDir(getBackupsDir(), accountKey);
+      return saveRotatingAutoBackup(accountDir, jsonContent);
     } catch (err: any) {
       logger.warn('AutoBackup', 'Failed to save rotating backup: ' + err.message);
       return { saved: false, skippedDuplicate: false, count: 0, totalBytes: 0, error: err.message };
     }
   });
 
-  ipcMain.handle('get-auto-backup-info', async (event) => {
+  ipcMain.handle('get-auto-backup-info', async (event, data?: { accountKey?: string }) => {
     if (!isAuthorizedIpcSender(event)) {
       return { count: 0, totalBytes: 0, dirPath: '', latestAt: null };
     }
-    return getAutoBackupStats(getBackupsDir());
+    const accountKey =
+      typeof data?.accountKey === 'string' && data.accountKey.trim()
+        ? data.accountKey
+        : `u${getActiveAccountIndex()}`;
+    return getAutoBackupStats(getAccountBackupsDir(getBackupsDir(), accountKey));
   });
 
-  ipcMain.handle('open-auto-backups-folder', async (event) => {
+  ipcMain.handle('open-auto-backups-folder', async (event, data?: { accountKey?: string }) => {
     if (!isAuthorizedIpcSender(event)) {
       return { success: false };
     }
     try {
-      const dir = getBackupsDir();
+      const accountKey =
+        typeof data?.accountKey === 'string' && data.accountKey.trim()
+          ? data.accountKey
+          : `u${getActiveAccountIndex()}`;
+      const dir = getAccountBackupsDir(getBackupsDir(), accountKey);
       fs.mkdirSync(dir, { recursive: true });
       await shell.openPath(dir);
       return { success: true, dirPath: dir };
@@ -689,6 +715,19 @@ function setupBackgroundEventCreation(customSession: Session): void {
         resolve(res);
       };
 
+      const isAllowedCoolorsUrl = (urlStr: string): boolean => {
+        try {
+          const parsed = new URL(urlStr);
+          return parsed.protocol === 'https:' && (parsed.hostname === 'coolors.co' || parsed.hostname === 'www.coolors.co');
+        } catch {
+          return false;
+        }
+      };
+
+      const coolorsSession = session.fromPartition('coolors_picker_isolated');
+      coolorsSession.setPermissionRequestHandler((_wc, _perm, callback) => callback(false));
+      coolorsSession.setPermissionCheckHandler(() => false);
+
       const pickerWin = new BrowserWindow({
         width: 1120,
         height: 740,
@@ -697,6 +736,7 @@ function setupBackgroundEventCreation(customSession: Session): void {
         autoHideMenuBar: true,
         backgroundColor: '#181a20',
         webPreferences: {
+          session: coolorsSession,
           contextIsolation: true,
           nodeIntegration: false,
           sandbox: true
@@ -705,6 +745,8 @@ function setupBackgroundEventCreation(customSession: Session): void {
 
       const injectDock = () => {
         if (pickerWin.isDestroyed()) return;
+        const currentUrl = pickerWin.webContents.getURL() || '';
+        if (!isAllowedCoolorsUrl(currentUrl)) return;
         const script = `(() => {
           if (window.__cursaCoolorsDockActive) return;
           window.__cursaCoolorsDockActive = true;
@@ -997,17 +1039,42 @@ function setupBackgroundEventCreation(customSession: Session): void {
       };
 
       pickerWin.webContents.setWindowOpenHandler(({ url }) => {
-        if (url && url.startsWith('https://coolors.co/')) {
+        if (url && isAllowedCoolorsUrl(url)) {
           pickerWin.loadURL(url).catch(() => {});
+        } else if (isSafeExternalUrl(url)) {
+          shell.openExternal(url);
         }
         return { action: 'deny' };
       });
 
+      pickerWin.webContents.on('will-navigate', (navEvent, navUrl) => {
+        if (!isAllowedCoolorsUrl(navUrl)) {
+          navEvent.preventDefault();
+          if (isSafeExternalUrl(navUrl)) {
+            shell.openExternal(navUrl);
+          }
+        }
+      });
+
+      pickerWin.webContents.on('will-redirect', (redirEvent, redirUrl) => {
+        if (!isAllowedCoolorsUrl(redirUrl)) {
+          redirEvent.preventDefault();
+          if (isSafeExternalUrl(redirUrl)) {
+            shell.openExternal(redirUrl);
+          }
+        }
+      });
+
       pickerWin.webContents.on('console-message', (_ev, _level, message) => {
+        const currentUrl = pickerWin.webContents.getURL() || '';
+        if (!isAllowedCoolorsUrl(currentUrl)) return;
         if (typeof message === 'string' && message.startsWith('__CURSA_COOLORS_INSTALL__:')) {
           try {
             const payload = JSON.parse(message.slice('__CURSA_COOLORS_INSTALL__:'.length));
-            const name = typeof payload?.name === 'string' && payload.name.trim() ? payload.name.trim() : 'Coolors';
+            const name =
+              typeof payload?.name === 'string' && payload.name.trim()
+                ? payload.name.trim().slice(0, 48)
+                : 'Coolors';
             const rawColors = Array.isArray(payload?.colors)
               ? payload.colors.filter((c: unknown) => typeof c === 'string' && /^#[0-9A-Fa-f]{6}$/.test(c))
               : [];
@@ -1038,7 +1105,7 @@ export function createMainWindow(): BrowserWindow {
     height: 850,
     minWidth: 960,
     minHeight: 600,
-    title: 'Cursa — Google Calendar',
+    title: 'Cursa Desktop',
     icon: path.join(__dirname, '../../assets/icon.ico'),
     autoHideMenuBar: true,
     backgroundColor: '#ffffff',
@@ -1086,6 +1153,7 @@ export function createMainWindow(): BrowserWindow {
   });
 
   let isAuthFlowActive = false;
+  let activeSsoOrigin: string | null = null;
 
   // Handle external links vs Google sign-in/calendar navigation
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -1136,6 +1204,7 @@ export function createMainWindow(): BrowserWindow {
       if (parsedUrl.hostname.includes('workspace.google.com')) {
         event.preventDefault();
         isAuthFlowActive = true;
+        activeSsoOrigin = null;
         mainWindow?.loadURL(
           'https://accounts.google.com/ServiceLogin?service=cl&passive=1209600&continue=https://calendar.google.com/calendar/render'
         );
@@ -1144,12 +1213,24 @@ export function createMainWindow(): BrowserWindow {
 
       if (parsedUrl.hostname === 'accounts.google.com') {
         isAuthFlowActive = true;
+        activeSsoOrigin = null;
       }
 
       const isGoogle = parsedUrl.protocol === 'https:' && isAllowedGoogleHost(parsedUrl.hostname);
-      const isUniversitySso = isAuthFlowActive && parsedUrl.protocol === 'https:';
+      const currentUrl = mainWindow?.webContents.getURL() || '';
+      const fromAccountsOrPinnedSso =
+        currentUrl.startsWith('https://accounts.google.com') ||
+        (activeSsoOrigin !== null && currentUrl.startsWith(activeSsoOrigin));
+      const isUniversitySsoRedirect =
+        isAuthFlowActive && parsedUrl.protocol === 'https:' && fromAccountsOrPinnedSso;
 
-      if (!isGoogle && !isUniversitySso) {
+      if (isUniversitySsoRedirect && !isGoogle) {
+        activeSsoOrigin = parsedUrl.origin;
+        mainWindow?.setTitle(`Cursa Desktop — Inicio de sesión externo (${parsedUrl.hostname})`);
+        return;
+      }
+
+      if (!isGoogle) {
         event.preventDefault();
         if (isSafeExternalUrl(redirectUrl)) {
           shell.openExternal(redirectUrl);
@@ -1164,14 +1245,19 @@ export function createMainWindow(): BrowserWindow {
     const currentUrl = mainWindow?.webContents.getURL() || '';
     if (currentUrl.includes('workspace.google.com')) {
       isAuthFlowActive = true;
+      activeSsoOrigin = null;
       mainWindow?.loadURL(
         'https://accounts.google.com/ServiceLogin?service=cl&passive=1209600&continue=https://calendar.google.com/calendar/render'
       );
     } else if (isTrustedCalendarOrigin(currentUrl)) {
       isAuthFlowActive = false;
+      activeSsoOrigin = null;
+      mainWindow?.setTitle('Cursa Desktop');
       mainWindow?.webContents.send('init-custom-layer');
     } else if (currentUrl.startsWith('https://accounts.google.com')) {
       isAuthFlowActive = true;
+      activeSsoOrigin = null;
+      mainWindow?.setTitle('Cursa Desktop — Inicio de sesión (accounts.google.com)');
     }
   };
 
@@ -1184,12 +1270,17 @@ export function createMainWindow(): BrowserWindow {
       const parsedUrl = new URL(navigationUrl);
       if (parsedUrl.hostname === 'accounts.google.com') {
         isAuthFlowActive = true;
+        activeSsoOrigin = null;
       }
 
       const isGoogle = parsedUrl.protocol === 'https:' && isAllowedGoogleHost(parsedUrl.hostname);
-      const isUniversitySso = isAuthFlowActive && parsedUrl.protocol === 'https:';
+      const isPinnedSsoOrigin =
+        isAuthFlowActive &&
+        parsedUrl.protocol === 'https:' &&
+        activeSsoOrigin !== null &&
+        parsedUrl.origin === activeSsoOrigin;
 
-      if (!isGoogle && !isUniversitySso) {
+      if (!isGoogle && !isPinnedSsoOrigin) {
         event.preventDefault();
         if (isSafeExternalUrl(navigationUrl)) {
           shell.openExternal(navigationUrl);
@@ -1200,6 +1291,7 @@ export function createMainWindow(): BrowserWindow {
       // Detect Google account sign-out to clean session state [P1-03]
       if (parsedUrl.pathname.includes('/Logout') || parsedUrl.pathname.includes('/SignOut') || parsedUrl.pathname.includes('/accounts/Logout2')) {
         isAuthFlowActive = true;
+        activeSsoOrigin = null;
         logger.info('Auth', 'Detected Google account sign-out navigation. Emitting session reset signal.');
         mainWindow?.webContents.send('user-logged-out');
       }
@@ -1209,6 +1301,32 @@ export function createMainWindow(): BrowserWindow {
   });
 
   mainWindow.loadURL(GOOGLE_CALENDAR_URL);
+
+  // Automatic recovery if Chromium renderer crashes unexpectedly
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    logger.error('MainWindow', `Renderer process gone: reason=${details.reason}, exitCode=${details.exitCode}`);
+    if (!getIsQuitting() && details.reason !== 'clean-exit' && mainWindow && !mainWindow.isDestroyed()) {
+      setTimeout(() => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.loadURL(GOOGLE_CALENDAR_URL).catch(() => {});
+        }
+      }, 1000);
+    }
+  });
+
+  // Passive read-only check for newer GitHub Releases (never auto-downloads unsigned binaries)
+  setTimeout(() => {
+    checkForGitHubReleaseUpdate(app.getVersion())
+      .then((update) => {
+        if (update && mainWindow && !mainWindow.isDestroyed()) {
+          const url = mainWindow.webContents.getURL() || '';
+          if (isTrustedCalendarOrigin(url)) {
+            mainWindow.webContents.send('cursa-update-available', update);
+          }
+        }
+      })
+      .catch(() => {});
+  }, 8000);
 
   mainWindow.on('close', (event) => {
     if (!getIsQuitting()) {

@@ -179,7 +179,10 @@ export class GradesChatModal {
         ">
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
             <span><strong>Clave de Gemini API</strong> (gratuita en Google AI Studio):</span>
-            <a href="https://aistudio.google.com/app/apikey" target="_blank" style="color: var(--cg-accent); font-weight: 600; text-decoration: none;">Obtener gratis ↗</a>
+            <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer" style="color: var(--cg-accent); font-weight: 600; text-decoration: none;">Obtener gratis ↗</a>
+          </div>
+          <div style="font-size: 11px; color: var(--cg-muted); line-height: 1.4;">
+            Al usar el chat o notas de voz con tu clave, el texto y el audio se envían directamente a la API de Google Gemini bajo los términos de tu cuenta de Google AI Studio. Si prefieres no enviar nada a la nube, usa <strong>Modo Local</strong>.
           </div>
           <div style="display: flex; gap: 8px;">
             <input id="cursa-api-key-input" type="password" placeholder="Pega tu clave (AIzaSy...)" style="

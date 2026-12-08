@@ -20,7 +20,7 @@ export function setupTray(mainWindow: BrowserWindow): Tray {
 
   const iconPath = getTrayIconPath();
   tray = new Tray(iconPath);
-  tray.setToolTip('Cursa — Google Calendar');
+  tray.setToolTip('Cursa Desktop');
 
   const contextMenu = Menu.buildFromTemplate([
     {

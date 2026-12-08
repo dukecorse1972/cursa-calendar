@@ -8,7 +8,7 @@ import {
 } from '../../shared/palettes';
 import { GoogleCalendarAdapter } from '../adapter/GoogleCalendarAdapter';
 import { safeSetInnerHTML, escapeHtml, setupFocusTrap } from '../utils/dom';
-import { getIsolatedItem, setIsolatedItem } from '../utils/storage';
+import { getIsolatedItem, setIsolatedItem, getActiveAccountKey } from '../utils/storage';
 import { ThemeManager } from '../theme/ThemeManager';
 import { ThemePreference } from '../../shared/types';
 import {
@@ -904,6 +904,9 @@ export class OnboardingModal {
           <div id="gcal-privacy-metrics" style="color: var(--gcal-secondary-text, #5f6368); line-height: 1.45;">
             Calculando uso local y estado de copias automáticas…
           </div>
+          <div style="font-size: 11px; color: var(--gcal-secondary-text, #5f6368); line-height: 1.4;">
+            Tus calendarios se sincronizan directamente con Google Calendar y tus notas/plan se guardan en local aislados por cuenta. Solo si configuras tu propia clave de Gemini se envía texto o voz a Google Gemini API.
+          </div>
           <div style="display: flex; gap: 8px; flex-wrap: wrap;">
             <button id="gcal-open-backups-folder-btn" type="button" class="cursa-ob-header-btn">📁 Abrir carpeta de backups</button>
             <button id="gcal-repair-cals-btn" type="button" class="cursa-ob-header-btn">🩺 Comprobar Exámenes / Entregas</button>
@@ -1568,7 +1571,7 @@ export class OnboardingModal {
     openBackupsBtn?.addEventListener('click', () => {
       const api = typeof window !== 'undefined' ? (window as any).gcalDesktopAPI : null;
       if (api && typeof api.openAutoBackupsFolder === 'function') {
-        api.openAutoBackupsFolder();
+        api.openAutoBackupsFolder({ accountKey: getActiveAccountKey() });
       }
     });
 
@@ -1581,8 +1584,12 @@ export class OnboardingModal {
       }
       const api = typeof window !== 'undefined' ? (window as any).gcalDesktopAPI : null;
       if (api && typeof api.ensureAcademicCalendarsBackground === 'function') {
-        await api.ensureAcademicCalendarsBackground(health.missing);
-        this.showToast(`✅ Creados calendarios: ${health.missing.join(', ')}`);
+        const res = await api.ensureAcademicCalendarsBackground(health.missing);
+        if (res && res.success) {
+          this.showToast(`✅ Creados calendarios: ${health.missing.join(', ')}`);
+        } else {
+          this.showToast(`⚠️ No se pudieron crear todos los calendarios (${(res?.failed || health.missing).join(', ')})`);
+        }
       }
     });
 
@@ -1611,9 +1618,10 @@ export class OnboardingModal {
         } catch (_) {}
         const kbStr = (localBytes / 1024).toFixed(1);
         const api = typeof window !== 'undefined' ? (window as any).gcalDesktopAPI : null;
+        const accountKey = getActiveAccountKey();
         Promise.all([
-          api?.getSecureGeminiKeyStatus ? api.getSecureGeminiKeyStatus().catch(() => null) : Promise.resolve(null),
-          api?.getAutoBackupInfo ? api.getAutoBackupInfo().catch(() => null) : Promise.resolve(null)
+          api?.getSecureGeminiKeyStatus ? api.getSecureGeminiKeyStatus({ accountKey }).catch(() => null) : Promise.resolve(null),
+          api?.getAutoBackupInfo ? api.getAutoBackupInfo({ accountKey }).catch(() => null) : Promise.resolve(null)
         ]).then(([keyStatus, backupInfo]) => {
           const dpapiStr = keyStatus?.encrypted
             ? 'Clave Gemini: 🔐 Cifrada (Windows DPAPI)'

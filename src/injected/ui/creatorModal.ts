@@ -1096,7 +1096,10 @@ export class CreatorModal {
 
       // Show confirmation toast and persist across cloud-sync navigation
       const destCalName = this.selectedType === 'EXAMEN' ? '📋 Exámenes' : '🗓️ Entregas';
-      const toastMsg = `✓ Evento guardado correctamente en ${destCalName}`;
+      const usedFallback = adapter.usedPrimaryFallbackOnLastCreate();
+      const toastMsg = usedFallback
+        ? `⚠️ Guardado en tu calendario principal (no se encontró ${destCalName})`
+        : `✓ Evento guardado correctamente en ${destCalName}`;
       this.showToast(toastMsg);
 
       titleInput.value = '';

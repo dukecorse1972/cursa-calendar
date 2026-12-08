@@ -8,11 +8,11 @@
 ## 1. CREACIÓN DE EVENTOS ACADÉMICOS (`[EXAMEN]` / `[ENTREGA]`)
 
 ### 📍 Archivos involucrados:
-- [`src/injected/ui/creatorModal.ts`](file:///C:/Users/dario/Downloads/GoogleCalendarWIN/src/injected/ui/creatorModal.ts)
-- [`src/injected/adapter/GoogleCalendarAdapter.ts`](file:///C:/Users/dario/Downloads/GoogleCalendarWIN/src/injected/adapter/GoogleCalendarAdapter.ts)
-- [`src/shared/formatters.ts`](file:///C:/Users/dario/Downloads/GoogleCalendarWIN/src/shared/formatters.ts)
-- [`src/main/window.ts`](file:///C:/Users/dario/Downloads/GoogleCalendarWIN/src/main/window.ts)
-- [`src/main/gcalAutomation.ts`](file:///C:/Users/dario/Downloads/GoogleCalendarWIN/src/main/gcalAutomation.ts)
+- [`src/injected/ui/creatorModal.ts`](../src/injected/ui/creatorModal.ts)
+- [`src/injected/adapter/GoogleCalendarAdapter.ts`](../src/injected/adapter/GoogleCalendarAdapter.ts)
+- [`src/shared/formatters.ts`](../src/shared/formatters.ts)
+- [`src/main/window.ts`](../src/main/window.ts)
+- [`src/main/gcalAutomation.ts`](../src/main/gcalAutomation.ts)
 
 ### ⚙️ Flujo Técnico Real:
 1. **Modal de Usuario (`CreatorModal.handleSubmit`)**:
@@ -66,10 +66,10 @@
 ## 2. ELIMINACIÓN DE EVENTOS ACADÉMICOS
 
 ### 📍 Archivos involucrados:
-- [`src/injected/ui/detailModal.ts`](file:///C:/Users/dario/Downloads/GoogleCalendarWIN/src/injected/ui/detailModal.ts)
-- [`src/injected/adapter/GoogleCalendarAdapter.ts`](file:///C:/Users/dario/Downloads/GoogleCalendarWIN/src/injected/adapter/GoogleCalendarAdapter.ts)
-- [`src/main/window.ts`](file:///C:/Users/dario/Downloads/GoogleCalendarWIN/src/main/window.ts)
-- [`src/main/gcalAutomation.ts`](file:///C:/Users/dario/Downloads/GoogleCalendarWIN/src/main/gcalAutomation.ts)
+- [`src/injected/ui/detailModal.ts`](../src/injected/ui/detailModal.ts)
+- [`src/injected/adapter/GoogleCalendarAdapter.ts`](../src/injected/adapter/GoogleCalendarAdapter.ts)
+- [`src/main/window.ts`](../src/main/window.ts)
+- [`src/main/gcalAutomation.ts`](../src/main/gcalAutomation.ts)
 
 ### ⚙️ Flujo Técnico Real:
 1. **Acción del Usuario en Modal Detalle**:
@@ -106,9 +106,9 @@
 ## 3. REPROGRAMACIÓN Y DESPLAZAMIENTO DE FECHA (`moveAcademicEvent`)
 
 ### 📍 Archivos involucrados:
-- [`src/injected/ui/detailModal.ts`](file:///C:/Users/dario/Downloads/GoogleCalendarWIN/src/injected/ui/detailModal.ts)
-- [`src/main/window.ts`](file:///C:/Users/dario/Downloads/GoogleCalendarWIN/src/main/window.ts)
-- [`src/main/gcalAutomation.ts`](file:///C:/Users/dario/Downloads/GoogleCalendarWIN/src/main/gcalAutomation.ts)
+- [`src/injected/ui/detailModal.ts`](../src/injected/ui/detailModal.ts)
+- [`src/main/window.ts`](../src/main/window.ts)
+- [`src/main/gcalAutomation.ts`](../src/main/gcalAutomation.ts)
 
 ### ⚙️ Flujo Técnico Real:
 1. **Edición Atómica In-Place (`buildInPlaceRescheduleScript`)**:
@@ -134,8 +134,8 @@
 ## 4. FILTRADO DE CALENDARIOS Y PESTAÑAS (`CLASES` / `ENTREGAS_EXAMENES` / `TODO`)
 
 ### 📍 Archivos involucrados:
-- [`src/injected/state.ts`](file:///C:/Users/dario/Downloads/GoogleCalendarWIN/src/injected/state.ts)
-- [`src/injected/adapter/GoogleCalendarAdapter.ts`](file:///C:/Users/dario/Downloads/GoogleCalendarWIN/src/injected/adapter/GoogleCalendarAdapter.ts)
+- [`src/injected/state.ts`](../src/injected/state.ts)
+- [`src/injected/adapter/GoogleCalendarAdapter.ts`](../src/injected/adapter/GoogleCalendarAdapter.ts)
 
 ### ⚙️ Flujo Técnico Real:
 1. **Doble Capa de Filtrado**:
@@ -159,9 +159,9 @@
 ## 5. AISLAMIENTO POR CUATRIMESTRES Y PLAN DE CARRERA
 
 ### 📍 Archivos involucrados:
-- [`src/injected/services/academicPlanService.ts`](file:///C:/Users/dario/Downloads/GoogleCalendarWIN/src/injected/services/academicPlanService.ts)
-- [`src/injected/adapter/GoogleCalendarAdapter.ts`](file:///C:/Users/dario/Downloads/GoogleCalendarWIN/src/injected/adapter/GoogleCalendarAdapter.ts)
-- [`src/injected/ui/onboardingModal.ts`](file:///C:/Users/dario/Downloads/GoogleCalendarWIN/src/injected/ui/onboardingModal.ts)
+- [`src/injected/services/academicPlanService.ts`](../src/injected/services/academicPlanService.ts)
+- [`src/injected/adapter/GoogleCalendarAdapter.ts`](../src/injected/adapter/GoogleCalendarAdapter.ts)
+- [`src/injected/ui/onboardingModal.ts`](../src/injected/ui/onboardingModal.ts)
 
 ### ⚙️ Flujo Técnico Real:
 1. **Aislamiento Estricto de Materias**:

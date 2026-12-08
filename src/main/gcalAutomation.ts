@@ -279,19 +279,22 @@ export function buildDeleteEventWindowScript(): string {
       }
 
       // Check and poll if a confirmation modal dialog appears (e.g. recurring event or delete confirm)
+      // Safety guard: never select "All events" / "Todos los eventos" radios; preserve single-occurrence default.
       const dialogStartTime = Date.now();
       while (Date.now() - dialogStartTime < 3500) {
         const dialog = document.querySelector('[role="dialog"], [role="alertdialog"], .m3-dialog, .VfPpkd-Bz112c-LgbsSe');
         if (dialog) {
           const confirmBtn = Array.from(dialog.querySelectorAll('button, [role="button"], [data-mdc-dialog-action]')).find(b => {
+            if (b.getAttribute('role') === 'radio' || b.closest('[role="radiogroup"]')) return false;
             const txt = (b.textContent || '').trim().toLowerCase();
             const aria = (b.getAttribute('aria-label') || '').toLowerCase();
             const action = (b.getAttribute('data-mdc-dialog-action') || '').toLowerCase();
-            if (txt.includes('cancel') || aria.includes('cancel') || action === 'close') return false;
+            if (txt.includes('cancel') || aria.includes('cancel') || action === 'close' || action === 'cancel') return false;
+            if (txt.includes('todos los eventos') || txt.includes('all events')) return false;
             return (
               action === 'ok' || action === 'accept' || action === 'delete' ||
-              txt.includes('eliminar') || txt.includes('delete') || txt.includes('aceptar') || txt.includes('ok') || txt.includes('confirm') || txt.includes('sí') || txt.includes('borrar') ||
-              aria.includes('eliminar') || aria.includes('delete') || aria.includes('aceptar') || aria.includes('ok') || aria.includes('confirm') || aria.includes('sí') || aria.includes('borrar')
+              txt === 'aceptar' || txt === 'ok' || txt === 'eliminar' || txt === 'delete' || txt === 'confirmar' || txt === 'confirm' || txt === 'sí' || txt === 'borrar' ||
+              aria === 'aceptar' || aria === 'ok' || aria === 'eliminar' || aria === 'delete' || aria === 'confirmar' || aria === 'confirm'
             );
           });
           if (confirmBtn) {

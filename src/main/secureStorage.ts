@@ -21,9 +21,14 @@ export interface AutoBackupStats {
 export const MAX_AUTO_BACKUP_BYTES = 2 * 1024 * 1024; // 2 MB hard cap
 export const DEFAULT_MAX_AUTO_BACKUPS = 10;
 
-function sanitizeAccountKey(accountKey: string): string {
+export function sanitizeAccountKey(accountKey: string): string {
   const clean = (accountKey || 'default').toLowerCase().replace(/[^a-z0-9_-]/g, '_').slice(0, 80);
   return clean || 'default';
+}
+
+export function getAccountBackupsDir(baseBackupsDir: string, accountKey?: string): string {
+  if (!accountKey || !accountKey.trim()) return baseBackupsDir;
+  return path.join(baseBackupsDir, sanitizeAccountKey(accountKey));
 }
 
 function atomicWriteFileSync(targetPath: string, data: Buffer | string): void {

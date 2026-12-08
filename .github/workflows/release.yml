@@ -46,6 +46,17 @@ jobs:
           if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
           Compress-Archive -Path "release\win-unpacked\*" -DestinationPath $zipPath -CompressionLevel Optimal
 
+          # Generate SHA-256 checksums for download integrity verification
+          $hashTargets = @(
+            (Get-ChildItem -Path "release" -Filter "Cursa-Setup-*.exe" | Select-Object -ExpandProperty FullName),
+            $zipPath
+          ) | Where-Object { $_ -and (Test-Path $_) }
+          $hashLines = foreach ($f in $hashTargets) {
+            $h = (Get-FileHash -Path $f -Algorithm SHA256).Hash.ToLower()
+            "$h  $(Split-Path $f -Leaf)"
+          }
+          $hashLines | Set-Content -Path "release\SHA256SUMS.txt" -Encoding ascii
+
       - name: Publish Official GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -60,7 +71,8 @@ jobs:
           $notesFile = "docs/RELEASE_NOTES_$tag.md"
           $assets = @(
             (Get-ChildItem -Path "release" -Filter "Cursa-Setup-*.exe" | Select-Object -ExpandProperty FullName),
-            (Get-ChildItem -Path "release" -Filter "Cursa-v*-windows-x64.zip" | Select-Object -ExpandProperty FullName)
+            (Get-ChildItem -Path "release" -Filter "Cursa-v*-windows-x64.zip" | Select-Object -ExpandProperty FullName),
+            (Get-ChildItem -Path "release" -Filter "SHA256SUMS.txt" | Select-Object -ExpandProperty FullName)
           ) | Where-Object { $_ }
 
           gh release view $tag 2>$null
