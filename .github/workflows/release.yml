@@ -32,12 +32,21 @@ jobs:
           npm run lint
           npm test
 
-      - name: Build Windows NSIS Installer
+      - name: Build Windows NSIS Installer & Portable Zip
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
-        run: npm run build && npx electron-builder --publish never
+        shell: pwsh
+        run: |
+          npm run build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npx electron-builder --publish never
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+          $zipPath = "release\Cursa-v$($pkg.version)-windows-x64.zip"
+          if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
+          Compress-Archive -Path "release\win-unpacked\*" -DestinationPath $zipPath -CompressionLevel Optimal
 
-      - name: Publish GitHub Release
+      - name: Publish Official GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh
@@ -47,10 +56,25 @@ jobs:
             $pkg = Get-Content package.json -Raw | ConvertFrom-Json
             $tag = "v$($pkg.version)"
           }
-          $assets = Get-ChildItem -Path "release" -Include "Cursa-Setup-*.exe", "Cursa-Setup-*.exe.blockmap" -Recurse | ForEach-Object { $_.FullName }
-          $existing = gh release view $tag 2>$null
+          $title = "Cursa Desktop $tag — Official Windows Release"
+          $notesFile = "docs/RELEASE_NOTES_$tag.md"
+          $assets = @(
+            (Get-ChildItem -Path "release" -Filter "Cursa-Setup-*.exe" | Select-Object -ExpandProperty FullName),
+            (Get-ChildItem -Path "release" -Filter "Cursa-v*-windows-x64.zip" | Select-Object -ExpandProperty FullName)
+          ) | Where-Object { $_ }
+
+          gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {
+            if (Test-Path $notesFile) {
+              gh release edit $tag --draft=false --latest --title "$title" --notes-file "$notesFile"
+            } else {
+              gh release edit $tag --draft=false --latest --title "$title"
+            }
             gh release upload $tag @assets --clobber
           } else {
-            gh release create $tag @assets --title "Cursa $tag" --generate-notes
+            if (Test-Path $notesFile) {
+              gh release create $tag @assets --latest --title "$title" --notes-file "$notesFile"
+            } else {
+              gh release create $tag @assets --latest --title "$title" --generate-notes
+            }
           }
