@@ -1,209 +1,287 @@
-<p align="center">
-  <img src="assets/icon.png" width="96" height="96" alt="Cursa Logo" />
-</p>
+<div align="center">
 
-<h1 align="center">Cursa</h1>
+  <img src="assets/icon.png" width="88" height="88" alt="Cursa Logo" />
+
+  <h1>Cursa</h1>
+
+  <p>
+    <strong>Your Google Calendar, supercharged for university life on Windows.</strong><br />
+    Distraction-free desktop workstation · 0ms focus tabs · AI &amp; voice What-If grade simulator · Warm Paper Cream theme · 100% local-first &amp; private.
+  </p>
+
+  <p>
+    <strong>🇬🇧 English</strong> &nbsp;·&nbsp; <a href="README.es.md">🇪🇸 Leer en Español</a>
+  </p>
+
+  <p>
+    <a href="https://github.com/dukecorse1972/cursa-calendar/releases/download/v1.2.1/Cursa-Setup-1.2.1.exe"><img src="https://img.shields.io/badge/Download-Installer_.exe-2563eb?style=for-the-badge&logo=windows&logoColor=white" alt="Download Windows Installer" /></a>
+    <a href="https://github.com/dukecorse1972/cursa-calendar/releases/download/v1.2.1/Cursa-v1.2.1-windows-x64.zip"><img src="https://img.shields.io/badge/Portable-.zip_(x64)-334155?style=for-the-badge&logo=files&logoColor=white" alt="Download Portable ZIP" /></a>
+    <a href="docs/RELEASE_NOTES_v1.2.1.md"><img src="https://img.shields.io/badge/Release-v1.2.1-059669?style=for-the-badge&logo=github&logoColor=white" alt="Release v1.2.1 Notes" /></a>
+  </p>
+
+  <p>
+    <img src="https://img.shields.io/badge/Version-1.2.1-059669?style=flat-square" alt="Version 1.2.1" />
+    <img src="https://img.shields.io/badge/Tests-133%2F133_Passing-22c55e?style=flat-square&logo=node.js&logoColor=white" alt="133 of 133 Tests Passing" />
+    <img src="https://img.shields.io/badge/Windows-10_%7C_11_(x64)-0078D4?style=flat-square&logo=windows&logoColor=white" alt="Windows 10 and 11" />
+    <img src="https://img.shields.io/badge/Electron_44-TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="Electron 44 and TypeScript" />
+    <img src="https://img.shields.io/badge/License-MIT-eab308?style=flat-square" alt="MIT License" />
+  </p>
+
+  <p>
+    <a href="#-why-cursa">Why Cursa</a> &nbsp;·&nbsp;
+    <a href="#-key-features">Features</a> &nbsp;·&nbsp;
+    <a href="#-curated-study-palettes--coolorsco">Palettes</a> &nbsp;·&nbsp;
+    <a href="#-download--install">Download</a> &nbsp;·&nbsp;
+    <a href="#-keyboard-shortcuts">Shortcuts</a> &nbsp;·&nbsp;
+    <a href="#-privacy--security-by-design">Privacy</a> &nbsp;·&nbsp;
+    <a href="#-local-development--architecture">Developers</a>
+  </p>
+
+</div>
 
 <p align="center">
-  <strong>Tu Google Calendar universitario, sin distracciones y con superpoderes académicos.</strong>
-</p>
-
-<p align="center">
-  <a href="https://github.com/dukecorse1972/cursa-calendar/releases/download/v1.2.1/Cursa-Setup-1.2.1.exe"><img src="https://img.shields.io/badge/Descargar-Instalador_.exe-2563eb?style=for-the-badge&logo=windows&logoColor=white" alt="Descargar Instalador Windows" /></a>
-  <a href="https://github.com/dukecorse1972/cursa-calendar/releases/download/v1.2.1/Cursa-v1.2.1-windows-x64.zip"><img src="https://img.shields.io/badge/Portable-.zip_(x64)-475569?style=for-the-badge&logo=zip&logoColor=white" alt="Descargar Portable" /></a>
-  <a href="docs/RELEASE_NOTES_v1.2.1.md"><img src="https://img.shields.io/badge/Release-v1.2.1-059669?style=for-the-badge&logo=github&logoColor=white" alt="Notas de Versión" /></a>
-</p>
-
-<p align="center">
-  <img src="https://img.shields.io/badge/Versi%C3%B3n-1.2.1-059669?style=flat-square" alt="Versión" />
-  <img src="https://img.shields.io/badge/Tests-133%2F133%20Passing-brightgreen?style=flat-square&logo=node.js&logoColor=white" alt="Tests" />
-  <img src="https://img.shields.io/badge/Electron-44.9.3-47848F?style=flat-square&logo=electron&logoColor=white" alt="Electron" />
-  <img src="https://img.shields.io/badge/TypeScript-5.9.3-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
-  <img src="https://img.shields.io/badge/Licencia-MIT-yellow?style=flat-square" alt="Licencia" />
-  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=flat-square&logo=windows&logoColor=white" alt="Windows" />
+  <img src="assets/app-showcase.png" width="100%" alt="Cursa v1.2.1 running over Google Calendar with Dark Mode and Badge Pro chips" />
 </p>
 
 ---
 
-## 💡 ¿Qué es Cursa?
+## 💡 Why Cursa?
 
-**Google Calendar** es la mejor herramienta para sincronizar eventos, pero no fue diseñado para la vida universitaria:
-- Mezcla tus clases con cumpleaños, recordatorios personales y festivos.
-- Los colores por defecto no permiten diferenciar un examen crítico de una simple práctica.
-- Saturación visual constante que dificulta concentrarse en lo importante de la semana.
+**Google Calendar** is unbeatable at syncing events, but it was never built for university life: it mixes lectures with birthdays, treats a 60% final exam the same as a minor reminder, and forces you into fragile spreadsheets to figure out what score you need to pass.
 
-**Cursa** es una aplicación de escritorio nativa para **Windows** que envuelve Google Calendar con una capa quirúrgica de productividad para estudiantes de ingeniería, universidad y bachillerato:
-- **0 latencia**: Los filtros y pestañas se aplican al nivel del motor de renderizado CSS.
-- **100% oficial y privado**: Tu cuenta se sincroniza directamente con los servidores de Google. Cero servidores intermediarios ni telemetría.
-- **Flujo de estudio real**: Separa tus clases lectivas de tus exámenes y fechas límite con una sola pulsación.
+**Cursa** wraps your official Google Calendar in a calm, native Windows academic workstation — zero middleware servers, zero subscriptions, and all your data stays on your machine.
 
----
-
-## 🖥️ Interfaz Integrada
-
-<p align="center">
-  <img src="assets/app-showcase.png" width="100%" alt="Captura real de Cursa en Google Calendar con modo oscuro y chips Badge Pro" />
-</p>
-
-La capa de **Cursa** no sobrecarga la interfaz de Google Calendar; se integra directamente con sus componentes oficiales en 3 puntos clave:
-
-* **Cápsula de Contexto (`1`, `2`, `3`)**: Centrada en la cabecera, conmuta en 0ms entre tus clases lectivas, tus fechas críticas de exámenes/entregas y la vista global.
-* **Ajustes Mimetizados en el Engranaje (`⚙️` o `Ctrl+,`)**: Ubicación natural en el menú desplegable oficial de Google, sin desajustar el buscador ni desplazar los iconos de usuario.
-* **Chips Semanales "Badge Pro"**: Reconocimiento visual instantáneo entre **Exámenes** (bloque sólido de alto impacto con borde dorado), **Entregas** (tonos pastel HSL suaves) y tareas completadas (**✓ HECHA**).
+| Daily Workflow | ❌ Before (Google Calendar + Excel + Notion) | ✅ With Cursa v1.2.1 |
+| :--- | :--- | :--- |
+| **Separating classes & exams** | Manually toggling 10 calendars every morning | **0ms focus tabs** via <kbd>1</kbd> Classes · <kbd>2</kbd> Exams & Deadlines · <kbd>3</kbd> All |
+| **Solving required exam scores** | Broken Excel formulas with no cutoff rules | **What-If Simulator** with 3-level cutoffs, caps, bonuses & Undo/Redo |
+| **Setting up a syllabus** | 30 minutes copying weights from a PDF | **Voice or text onboarding** via Gemini 2.5 Flash (or 100% manual offline) |
+| **Late-night study sessions** | Harsh white glare or generic dark mode | **Papel Crema** warm matte theme + Dark + 6 palettes + Coolors.co |
+| **Switching semesters** | Overwriting data or losing past courses | **Multi-term Career Plan** + automatic daily `.cursa.json` backups |
 
 ---
 
-## ⚡ Características Principales
+## ✨ Key Features
 
-### 🎯 1. Modos de Concentración con Atajos (`1`, `2`, `3`)
-Cambia instantáneamente de contexto según lo que necesites en cada momento:
-* **`[1]` CLASES**: Muestra exclusivamente los calendarios de tus asignaturas lectivas.
-* **`[2]` ENTREGAS Y EXÁMENES**: Aísla tus fechas límite, parciales y entregas de proyectos.
-* **`[3]` TODO**: Vista unificada completa de todas tus asignaturas y tareas académicas.
-* *Limpio de ruido*: Oculta automáticamente calendarios de cumpleaños, botones promocionales y enlaces innecesarios.
-
-### ⚙️ 2. Ajustes de Curso Integrados en el Engranaje (`⚙️`)
-* **Ubicación Nativa**: En lugar de saturar la barra superior desalineando el buscador de Google, la opción `🎓 Ajustes de Curso` se integra directamente en el menú desplegable del engranaje oficial (`⚙️`).
-* **Protección contra Clics Nativos**: Sistema de supresión de eventos en fase de captura (`useCapture: true`) que evita que Google abra su pantalla de ajustes genéricos.
-* **Atajo Global**: Pulsa `Ctrl + ,` en cualquier momento para abrir el asistente de configuración.
-
-### 📚 3. Soporte Multicurso Dinámico (1 a 10+ Asignaturas)
-* **Sin límite rígido**: Añade tantas asignaturas como curses este cuatrimestre con los botones `+ Añadir` y `✕ Eliminar`.
-* **Numeración Secuencial Visual**: Cada materia cuenta con su índice ordenado (`1.`, `2.`, `3.`...).
-* **Rotación Continua de Color**: Las materias adoptan secuencialmente los tonos de la paleta elegida con selector de color individual por fila.
-
-### 🎨 4. Paletas de Autor para Estudio
-Selección en 1 clic entre 4 paletas estéticas curadas de papelería universitaria:
-
-| Paleta | Inspiración | Muestra de Tonos |
-|---|---|---|
-| **Zebra Mildliner™ Pastel** | Destacadores japoneses de estudio (*GoodNotes / Notion*) | 🔵 `#98D5E8` 🟢 `#A1D0CA` 🟡 `#F0F4A3` 🌸 `#FFB6D9` 🟠 `#FFDFB5` |
-| **Catppuccin™ Pastel** | Diseño comunitario relajante de alto contraste | 🔷 `#74c7ec` 🌿 `#a6e3a1` 🍑 `#fab387` 🟣 `#cba6f7` 🍉 `#f38ba8` |
-| **Nord™ Frost & Aurora** | Estética ártica nórdica equilibrada para máxima concentración | ❄️ `#88C0D0` 🧊 `#81A1C1` 🌲 `#A3BE8C` 🌕 `#EBCB8B` 🍁 `#D08770` |
-| **Morandi Editorial** | Tonos terrosos y apagados elegantes de estilo editorial | 🌫️ `#99B9C6` 🍃 `#A9B4A1` 🪨 `#DAC5C3` 🍇 `#B7A9B3` 🏺 `#DB787A` |
-
-### 🏷️ 5. Badge Pro y Tratamiento HSL
-* **Exámenes**: Destacados con fondo sólido en el tono de la materia, tipografía de alto contraste y borde dorado distintivo.
-* **Entregas**: Chips en tonos suaves calculados matemáticamente mediante HSL sobre el color del calendario.
-* **Control de Entregas Realizadas**: Marca tareas como `"✓ HECHA"` para atenuarlas en escala de grises y despejar la vista semanal.
-* **Bilingüe**: Extracción precisa de fechas tanto en español (`"15 de octubre"`) como en inglés (`"October 15"`).
-
-### 🧮 6. Simulador de Calificaciones con IA y Selector en Calendario
-* **Conmutador `Calendar` ⇄ `Calificaciones`**: Alterna instantáneamente en 0ms entre la rejilla de Google Calendar y el simulador de notas.
-* **Onboarding Conversacional con Google Gemini 2.5 Flash**: Explícale con tus palabras cómo te califica el profesor y la IA razona las ponderaciones (100%), exámenes y notas de corte con Structured Outputs en JSON.
-* **Simulador Inverso ("¿Qué necesito sacar?")**: Selecciona tu meta (`Aprobar 5.0`, `Notable 7.0`, `Sobresaliente 9.0`) para calcular la nota exacta requerida en el examen final.
-* **Avisos de Nota de Corte**: Alerta estricta si el profesor exige una nota mínima en el examen final para hacer media.
-* **Selector en Rejilla**: Vincula cualquier hito evaluable con su evento en Google Calendar clicando directamente sobre el chip.
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>🎯 0ms Focus Tabs</h3>
+      Switch academic context instantly at the CSS rendering layer — no page reloads:
+      <ul>
+        <li><kbd>1</kbd> <strong>CLASSES</strong> — Show only your lecture calendars.</li>
+        <li><kbd>2</kbd> <strong>EXAMS &amp; DEADLINES</strong> — Isolate midterms, finals &amp; submissions.</li>
+        <li><kbd>3</kbd> <strong>ALL</strong> — Unified academic view with zero birthday/promo clutter.</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>🧮 What-If Grade Simulator</h3>
+      Flip between <code>Calendar ⇄ Grades</code> in 0ms and model real university rules:
+      <ul>
+        <li><strong>Reverse solver</strong>: pick a target (<code>5.0</code>, <code>7.0</code>, <code>9.0</code>) and see the exact score needed.</li>
+        <li><strong>Real grading math</strong>: 3-level cutoffs, caps, bonuses, fractions &amp; ECTS weighting.</li>
+        <li><strong>Undo / Redo</strong> (<kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd>) and direct linking to calendar events.</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>🎙️ Voice &amp; AI Syllabus Onboarding</h3>
+      Set up a complex grading scheme in seconds with <strong>Google Gemini 2.5 Flash</strong>:
+      <ul>
+        <li>Dictate out loud or paste your syllabus — Gemini outputs structured weights, exams &amp; cutoffs in JSON.</li>
+        <li><strong>Optional &amp; BYOK</strong>: bring your own API key (encrypted via Windows DPAPI) or run 100% offline.</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>🎨 Papel Crema, 6 Palettes &amp; Coolors.co</h3>
+      Crafted for long study sessions without eye strain:
+      <ul>
+        <li><strong>Light</strong>, <strong>Dark</strong>, and warm matte <strong>Papel Crema</strong> themes.</li>
+        <li><strong>6 curated study palettes</strong> (including colorblind-friendly Okabe-Ito) with per-subject rotation.</li>
+        <li><strong>Embedded Coolors.co dock</strong> &amp; Color Hunt / HEX importer for harmonic palettes on the fly.</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>📅 Badge Pro, Double-Click &amp; Unified Editor</h3>
+      Surgical UI integration that blends natively into Google Calendar:
+      <ul>
+        <li><strong>Badge Pro HSL</strong>: solid gold-bordered exam cards, soft pastel deadlines &amp; <strong>✓ DONE</strong> dimming.</li>
+        <li><strong>Double-click</strong> any grid slot for instant academic event creation.</li>
+        <li><strong>Native ⚙️ Gear Integration</strong> (<kbd>Ctrl</kbd>+<kbd>,</kbd>) without breaking Google's top bar.</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>🗂️ Multi-Term Career Plan &amp; Auto-Backups</h3>
+      Built to follow you through your entire degree, not just one semester:
+      <ul>
+        <li><strong>Isolated academic terms</strong> so past courses never collide with current ones.</li>
+        <li><strong>Account-isolated daily backups</strong> stored locally per Google account.</li>
+        <li><strong>Portable <code>.cursa.json</code> archives</strong> for 1-click export/import across machines.</li>
+      </ul>
+    </td>
+  </tr>
+</table>
 
 ---
 
-## ⌨️ Atajos de Teclado
+## 🎨 Curated Study Palettes + Coolors.co
 
-| Tecla | Acción |
-|:---:|---|
-| <kbd>1</kbd> | Cambiar a pestaña **CLASES** |
-| <kbd>2</kbd> | Cambiar a pestaña **ENTREGAS Y EXÁMENES** |
-| <kbd>3</kbd> | Cambiar a pestaña **TODO** |
-| <kbd>Ctrl</kbd> + <kbd>,</kbd> | Abrir **🎓 Ajustes de Curso** (Asignaturas y Paletas) |
-| <kbd>Esc</kbd> | Cerrar cualquier ventana emergente abierta o volver al Calendario |
-| <kbd>t</kbd> | Ir a la fecha actual ("Hoy") |
-| <kbd>j</kbd> / <kbd>k</kbd> | Navegar a la semana anterior / siguiente |
+Pick from **6 curated study palettes** in one click, fine-tune each subject individually, or import any palette live from the embedded **Coolors.co** dock (also supports **Color Hunt** URLs and raw `#HEX` lists):
+
+| Palette | Inspiration | Signature Swatches |
+| :--- | :--- | :--- |
+| **Zebra Mildliner™ Pastel** | Japanese study highlighters (*GoodNotes / Notion*) | `#98D5E8` · `#A1D0CA` · `#F0F4A3` · `#FFB6D9` · `#FFDFB5` |
+| **Catppuccin™ Pastel** | Soothing high-contrast community palette | `#74C7EC` · `#A6E3A1` · `#FAB387` · `#CBA6F7` · `#F38BA8` |
+| **Nord™ Frost & Aurora** | Balanced arctic aesthetics for deep focus | `#88C0D0` · `#81A1C1` · `#A3BE8C` · `#EBCB8B` · `#D08770` |
+| **Morandi Editorial** | Muted earthy editorial tones | `#99B9C6` · `#A9B4A1` · `#DAC5C3` · `#B7A9B3` · `#DB787A` |
+| **Rosé Pine Dawn** | Soft warm editorial tones for long study sessions | `#9CCFD8` · `#56949F` · `#EA9D34` · `#D7827E` · `#907AA9` |
+| **Okabe-Ito (Colorblind-Friendly)** | Scientific accessibility & high-contrast universal design | `#56B4E9` · `#009E73` · `#F0E442` · `#E69F00` · `#CC79A7` |
 
 ---
 
-## 🚀 Instalación y Puesta en Marcha
+## 📥 Download & Install
 
-### Opción 1: Instalador Oficial (.exe) — Recomendado
-1. Descarga [`Cursa-Setup-1.2.1.exe`](https://github.com/dukecorse1972/cursa-calendar/releases/download/v1.2.1/Cursa-Setup-1.2.1.exe) (puedes verificar su integridad con `SHA256SUMS.txt` en GitHub Releases).
-2. Ejecuta el asistente. Se instala en `%LOCALAPPDATA%\Programs\Cursa` sin requerir permisos de administrador ni ventanas UAC.
-3. Crea accesos directos en el **Escritorio** y en el **Menú de Inicio** automáticamente.
+| Package | Best for | Direct Download (v1.2.1) |
+| :--- | :--- | :--- |
+| **Official Installer (.exe)** | Daily use — installs to `%LOCALAPPDATA%\Programs\Cursa` with no admin/UAC prompts and creates Desktop & Start Menu shortcuts. | [**⬇ Cursa-Setup-1.2.1.exe**](https://github.com/dukecorse1972/cursa-calendar/releases/download/v1.2.1/Cursa-Setup-1.2.1.exe) |
+| **Portable Build (.zip)** | Trying Cursa without registry changes *(session & backups stored locally in `%APPDATA%\cursa-desktop`)*. | [**📦 Cursa-v1.2.1-windows-x64.zip**](https://github.com/dukecorse1972/cursa-calendar/releases/download/v1.2.1/Cursa-v1.2.1-windows-x64.zip) |
 
-### Opción 2: Versión Portable (.zip)
-1. Descarga [`Cursa-v1.2.1-windows-x64.zip`](https://github.com/dukecorse1972/cursa-calendar/releases/download/v1.2.1/Cursa-v1.2.1-windows-x64.zip).
-2. Descomprime y ejecuta `Cursa.exe` sin instalar ni modificar el registro de Windows *(nota: los datos de sesión y backups se guardan localmente en `%APPDATA%\cursa-desktop` del usuario activo)*.
-
-> **ℹ️ Nota sobre Windows SmartScreen y verificación SHA-256:**
-> Cursa es software libre de código abierto sin certificado comercial de firma de código de pago, por lo que Windows SmartScreen puede mostrar el aviso *"Windows protegió su PC — Editor desconocido"* la primera vez. Puedes comprobar la integridad del archivo con `SHA256SUMS.txt` (publicado en cada GitHub Release) antes de pulsar **Más información → Ejecutar de todas formas**:
+> [!NOTE]
+> **Windows SmartScreen & SHA-256 Verification**
+> Because Cursa is an independent open-source release without a paid commercial code-signing certificate, Windows SmartScreen may display *"Windows protected your PC — Unknown publisher"* on first launch. You can verify the installer against `SHA256SUMS.txt` (published in every GitHub Release) before clicking **More info → Run anyway**:
 > ```powershell
 > Get-FileHash .\Cursa-Setup-1.2.1.exe -Algorithm SHA256
 > ```
 
 ---
 
-## 🔒 Privacidad y Seguridad
+## ⌨️ Keyboard Shortcuts
 
-* **Conexión Directa con Google**: El inicio de sesión se realiza en `accounts.google.com`. Ninguna credencial ni token pasa por servidores intermedios.
-* **Aislamiento Total**: Sesión confinada en una partición protegida de Chromium (`persist:gcal_session`).
-* **Sandbox y Context Isolation**: Procesos web completamente aislados del sistema operativo (`contextIsolation: true`, `sandbox: true`).
-* **Cero Telemetría**: Sin analíticas, sin rastreadores y sin servidores propios. Consulta nuestra [Política de Privacidad](PRIVACY.md) y nuestra [Política de Seguridad](SECURITY.md).
+| Shortcut | Action |
+| :---: | :--- |
+| <kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd> | Switch instantly between **CLASSES**, **EXAMS & DEADLINES**, and **ALL** |
+| <kbd>Ctrl</kbd> + <kbd>,</kbd> | Open **🎓 Course Settings** (subjects, palettes, terms & backups) |
+| <kbd>Ctrl</kbd> + <kbd>Z</kbd> / <kbd>Ctrl</kbd> + <kbd>Y</kbd> | Undo / Redo inside the What-If Grade Simulator |
+| <kbd>Double-click</kbd> | Quick-create an academic event directly on the calendar grid |
+| <kbd>Esc</kbd> | Close active modal or return to Calendar view |
+| <kbd>t</kbd> · <kbd>j</kbd> / <kbd>k</kbd> | Jump to **Today** · Navigate previous / next week |
 
 ---
 
+## 🔒 Privacy & Security by Design
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>🛡️ Zero Telemetry &amp; Zero Middleware</strong><br />
+      No analytics, no tracking, no third-party servers. Authentication happens directly with <code>accounts.google.com</code>.<br /><br />
+      <strong>🔑 Windows DPAPI Encryption</strong><br />
+      Optional Gemini API keys are encrypted locally using Electron <code>safeStorage</code> (Windows DPAPI), never stored in plaintext.
+    </td>
+    <td width="50%" valign="top">
+      <strong>🧱 Sandboxed &amp; Context-Isolated</strong><br />
+      Isolated Chromium partition (<code>persist:gcal_session</code>), <code>contextIsolation: true</code>, <code>sandbox: true</code>, and strict IPC validation.<br /><br />
+      <strong>📄 Full Transparency</strong><br />
+      100% auditable source. Read <a href="PRIVACY.md">PRIVACY.md</a> and <a href="SECURITY.md">SECURITY.md</a> for full architecture details.
+    </td>
+  </tr>
+</table>
+
+---
+
+## ❓ FAQ
+
 <details>
-<summary><strong>💻 Información para Desarrolladores y Compilación Local</strong></summary>
+<summary><strong>Do I need a Gemini API key to use Cursa?</strong></summary>
 
-### Requisitos
-* **Node.js**: v20+ LTS
-* **npm**: v10+
-* **OS**: Windows 10 u 11 (64-bit)
+No. Calendar focus tabs, themes, palettes, and the full What-If Grade Simulator work **100% offline with no API key**. Gemini 2.5 Flash is strictly optional if you want to dictate or paste your syllabus to auto-populate grading weights.
+</details>
 
-### Inicio Rápido
+<details>
+<summary><strong>Does Cursa modify or delete my Google Calendar events automatically?</strong></summary>
+
+Never without your explicit action. Cursa only enhances rendering and filtering on top of Google Calendar; events are created, edited, or moved only when you do so directly from the editor or via double-click.
+</details>
+
+<details>
+<summary><strong>How do I move my data to a new PC or semester?</strong></summary>
+
+Cursa keeps automatic daily backups isolated per Google account and lets you export/import your entire multi-term career plan in a single portable `.cursa.json` file.
+</details>
+
+---
+
+## 💻 Local Development & Architecture
+
+<details>
+<summary><strong>Requirements, npm scripts, 4-layer architecture &amp; Architectural Contracts</strong></summary>
+
+### Requirements
+- **Node.js**: v20+ LTS
+- **npm**: v10+
+- **OS**: Windows 10 or 11 (x64)
+
+### Quick Start
 ```bash
-# 1. Clonar el repositorio
+# 1. Clone the repository
 git clone https://github.com/dukecorse1972/cursa-calendar.git
-cd cursa
+cd cursa-calendar
 
-# 2. Instalar dependencias
+# 2. Install dependencies
 npm install
 
-# 3. Ejecutar las 115 pruebas automatizadas
+# 3. Run linter & all 133 automated tests (27 suites)
+npm run lint
 npm test
 
-# 4. Iniciar en desarrollo
+# 4. Launch in development mode
 npm start
 ```
 
-### Scripts del Proyecto
-| Comando | Función |
-|---|---|
-| `npm start` | Compila TypeScript y arranca la app en Electron |
-| `npm test` | Ejecuta la suite de 115 pruebas unitarias (26 suites) con el runner nativo de Node.js |
-| `npm run pack` | Empaqueta la versión portable en `release/win-unpacked/` |
-| `npm run dist` | Genera el instalador oficial NSIS (`.exe`) en `release/` |
-| `npm run shortcut` | Genera o repara los accesos directos en Windows |
+### Project Scripts
+| Command | Description |
+| :--- | :--- |
+| `npm start` / `npm run dev` | Compiles TypeScript + preload bundle and launches Cursa in Electron |
+| `npm test` | Runs all **133 automated tests** (27 suites) with Node's native test runner |
+| `npm run lint` | Audits `src/` with ESLint + TypeScript ESLint |
+| `npm run pack` | Builds unpacked portable folder in `release/win-unpacked/` |
+| `npm run dist` | Packages NSIS installer `Cursa-Setup-1.2.1.exe` in `release/` |
+| `npm run shortcut` | Creates or repairs Windows Desktop & Start Menu shortcuts |
 
-> 🛡️ **Contratos de Arquitectura e Invariantes**: Para evitar regresiones en operaciones críticas (añadir, eliminar y mover eventos, sincronización y aislamiento de periodos), consulta el documento canónico [docs/CONTRATOS_INTOCABLES.md](docs/CONTRATOS_INTOCABLES.md).
+> [!IMPORTANT]
+> **Architectural Contracts & Invariants:** Before modifying critical calendar, sync, or term-isolation flows, review the canonical contract document [docs/CONTRATOS_INTOCABLES.md](docs/CONTRATOS_INTOCABLES.md).
 
-### Arquitectura en 4 Capas
+### 4-Layer Architecture
 ```mermaid
 flowchart TD
     subgraph OS["Windows 10/11"]
-        Tray["System Tray & Accesos Directos"]
-        Shortcuts["Atajos Globales (Ctrl+, / 1, 2, 3)"]
+        Tray["System Tray & Shortcuts"]
+        DPAPI["Windows DPAPI (safeStorage)"]
     end
 
     subgraph Main["Electron Main"]
-        Session["Sesión Persistente ('persist:gcal_session')"]
+        Session["Isolated Session ('persist:gcal_session')"]
         Window["BrowserWindow (Sandbox + ContextIsolation)"]
-        IPC["Cola Asíncrona & Handlers IPC"]
+        IPC["Async Queue & IPC Handlers"]
     end
 
     subgraph Preload["Preload Bridge"]
         API["window.gcalDesktopAPI (contextBridge)"]
-        Val["Validadores de Runtime"]
+        Val["Runtime Validators"]
     end
 
-    subgraph Injected["Capa Académica Inyectada"]
-        State["AppState (Observador Reactivo)"]
-        Theme["ThemeManager (Modo Claro / Oscuro)"]
-        Adapter["GoogleCalendarAdapter (Estilos y Filtro CSS)"]
-        Gear["Integración ⚙️ (Ajustes de Curso)"]
-        Modals["Modales: Creación, Detalle y Ajustes"]
-        Grades["GradesModule & Simulador Gemini"]
+    subgraph Injected["Injected Academic Layer"]
+        State["AppState (Reactive Store)"]
+        Theme["ThemeManager (Light / Dark / Papel Crema)"]
+        Adapter["GoogleCalendarAdapter (CSS Filters & Badge Pro)"]
+        Grades["What-If Grade Engine & Gemini Voice Onboarding"]
     end
 
     Tray --> Window
-    Shortcuts --> State
+    DPAPI --> IPC
     Window --> Session
     Window --> IPC
     IPC <--> API
@@ -211,17 +289,23 @@ flowchart TD
     API --> Injected
     Injected --> Adapter
     Injected --> Grades
+    Injected --> Theme
 ```
+
 </details>
 
 ---
 
-## ⚖️ Aviso Legal y de Marcas
+## 🤝 Contributing & License
 
-Este proyecto es un desarrollo independiente de código abierto con fines educativos y de productividad personal. **No** está afiliado, respaldado, patrocinado ni certificado por Google LLC ni Alphabet Inc. *Google*, *Google Calendar* y sus respectivos logotipos son marcas registradas de Google LLC.
+Found a bug or have an idea for next semester? Open an [Issue](https://github.com/dukecorse1972/cursa-calendar/issues) or submit a Pull Request making sure `npm run lint` and `npm test` pass.
+
+Distributed under the [**MIT License**](LICENSE). Developed by **Dario** ([@dukecorse1972](https://github.com/dukecorse1972)). If Cursa helps you ace your semester, consider dropping a ⭐ on the repo!
+
+> **Trademark & Independence Notice:** Cursa is an independent open-source project for educational and personal productivity use. It is **not** affiliated with, endorsed, sponsored, or certified by Google LLC or Alphabet Inc. *Google*, *Google Calendar*, and their logos are registered trademarks of Google LLC.
 
 ---
 
-## 📄 Licencia
-
-Este proyecto está bajo la Licencia **MIT**. Consulta el archivo [LICENSE](LICENSE) para más detalles. Desarrollado con ❤️ por **Dario** ([@dukecorse1972](https://github.com/dukecorse1972)).
+<p align="center">
+  Built for students who prefer calm focus &nbsp;·&nbsp; <a href="docs/RELEASE_NOTES_v1.2.1.md">Changelog v1.2.1</a> &nbsp;·&nbsp; <a href="PRIVACY.md">Privacy</a> &nbsp;·&nbsp; <a href="SECURITY.md">Security</a>
+</p>
