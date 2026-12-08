@@ -88,6 +88,38 @@ export function injectGradesStyles(): void {
       --cg-shadow-md: 0 10px 30px rgba(0, 0, 0, 0.38);
     }
 
+    /* 084: Warm Matte Sepia (Papel Crema) */
+    #cursa-grades-view-root[data-cg-theme="sepia"],
+    #cursa-grades-chat-modal-overlay[data-cg-theme="sepia"],
+    html[data-cursa-theme="sepia"] #cursa-grades-view-root,
+    html[data-cursa-theme="sepia"] #cursa-grades-chat-modal-overlay {
+      color-scheme: light;
+      --cg-bg: #e0d6c0;
+      --cg-surface: #eae1ce;
+      --cg-surface-2: #dad0b9;
+      --cg-border: #bfb196;
+      --cg-border-subtle: rgba(95, 84, 70, 0.18);
+      --cg-text: #2a231c;
+      --cg-muted: #5f5446;
+      --cg-accent: #824d22;
+      --cg-accent-soft: rgba(130, 77, 34, 0.13);
+      --cg-accent-border: rgba(130, 77, 34, 0.34);
+      --cg-success: #2a663d;
+      --cg-success-soft: rgba(42, 102, 61, 0.13);
+      --cg-success-border: rgba(42, 102, 61, 0.30);
+      --cg-warn: #945100;
+      --cg-warn-soft: rgba(164, 92, 0, 0.14);
+      --cg-warn-border: rgba(164, 92, 0, 0.32);
+      --cg-danger: #9e2d28;
+      --cg-danger-soft: rgba(158, 45, 40, 0.12);
+      --cg-danger-border: rgba(158, 45, 40, 0.30);
+      --cg-sim: #5f448e;
+      --cg-sim-soft: rgba(95, 68, 142, 0.14);
+      --cg-sim-border: rgba(95, 68, 142, 0.36);
+      --cg-shadow-sm: 0 1px 2px rgba(52, 38, 20, 0.08);
+      --cg-shadow-md: 0 8px 24px rgba(52, 38, 20, 0.14);
+    }
+
     /* ===== Root Container ===== */
     #cursa-grades-view-root {
       width: 100%;
@@ -868,7 +900,7 @@ export function injectGradesStyles(): void {
     /* ===== Column Headers ===== */
     .cg-col-headers {
       display: grid;
-      grid-template-columns: 88px minmax(180px, 1fr) 86px 76px 130px 76px 28px;
+      grid-template-columns: 88px minmax(180px, 1fr) 86px 76px 168px 76px 28px;
       gap: 10px;
       padding: 4px 10px 6px 10px;
       font-size: 10.5px;
@@ -921,7 +953,7 @@ export function injectGradesStyles(): void {
     /* ===== Aligned Item Row ===== */
     .cg-row {
       display: grid;
-      grid-template-columns: 88px minmax(180px, 1fr) 86px 76px 130px 76px 28px;
+      grid-template-columns: 88px minmax(180px, 1fr) 86px 76px 168px 76px 28px;
       gap: 10px;
       align-items: center;
       padding: 7px 10px;
@@ -1128,7 +1160,26 @@ export function injectGradesStyles(): void {
       display: flex;
       align-items: center;
       justify-content: flex-end;
-      gap: 5px;
+      gap: 4px;
+    }
+    .cg-scale-toggle {
+      height: 30px;
+      padding: 0 6px;
+      border-radius: 8px;
+      border: 1px solid var(--cg-border);
+      background: var(--cg-surface-2);
+      color: var(--cg-muted);
+      font-family: var(--cg-font);
+      font-size: 10.5px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.14s ease;
+    }
+    .cg-scale-toggle.pts-mode {
+      background: var(--cg-accent-soft);
+      border-color: var(--cg-accent-border);
+      color: var(--cg-accent);
     }
     .cg-grade-input {
       width: 68px;

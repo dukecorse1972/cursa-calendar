@@ -38,8 +38,12 @@ export class AcademicDetailModal {
   private escHandler: ((e: KeyboardEvent) => void) | null = null;
   private focusTrapCleanup: (() => void) | null = null;
 
-  // Rescheduling state
+  // Unified edit & rescheduling state
   private isRescheduling = false;
+  private editType: 'EXAMEN' | 'ENTREGA' = 'EXAMEN';
+  private editSubject: string = '';
+  private editTitle: string = '';
+  private editDescription: string = '';
   private rescheduleDate: Date = new Date();
   private rescheduleCalendarViewDate: Date = new Date();
   private rescheduleStartTime: string = '09:00';
@@ -74,6 +78,10 @@ export class AcademicDetailModal {
     }
     this.rescheduleStartTime = detail.startTime || '09:00';
     this.rescheduleEndTime = detail.endTime || '11:00';
+    this.editType = detail.type;
+    this.editSubject = detail.subject;
+    this.editTitle = detail.title;
+    this.editDescription = detail.description || '';
 
     this.render();
   }
@@ -558,8 +566,10 @@ export class AcademicDetailModal {
   }
 
   private renderReschedulePanel(): string {
+    const classes = GoogleCalendarAdapter.getInstance().getDetectedClasses();
+    const subjectOptions = Array.from(new Set([this.editSubject, ...classes].filter(Boolean)));
     return `
-      <!-- Panel Desplegable: Mover Fecha y Horario -->
+      <!-- Panel Desplegable Unificado: Editar Evento Completo -->
       <div id="gcal-detail-reschedule-panel" style="
         display: ${this.isRescheduling ? 'flex' : 'none'};
         flex-direction: column;
@@ -571,22 +581,42 @@ export class AcademicDetailModal {
         box-shadow: 0 4px 20px rgba(26, 115, 232, 0.12);
         animation: gcalDetailFadeIn 0.2s ease;
       ">
-        <div style="display: flex; justify-content: space-between; align-items: center;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
           <div style="display: flex; align-items: center; gap: 8px;">
-            <span style="font-size: 18px;">📅</span>
+            <span style="font-size: 16px;">✏️</span>
             <span style="font-size: 13.5px; font-weight: 800; color: var(--gcal-text, #1f1f1f);">
-              Mover Evento a Otra Fecha / Horario
+              Editar Evento Completo
             </span>
           </div>
-          <button id="gcal-reschedule-btn-close-panel" type="button" aria-label="Cerrar panel de mover" style="
-            background: transparent;
-            border: none;
-            font-size: 16px;
-            cursor: pointer;
-            color: var(--gcal-secondary-text, #5f6368);
-            padding: 4px;
-            border-radius: 50%;
-          ">✕</button>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <div style="display: inline-flex; background: var(--gcal-surface, #ffffff); border: 1px solid var(--gcal-border, #dadce0); padding: 2px; border-radius: 9px; gap: 2px;">
+              <button id="gcal-edit-type-examen" type="button" style="padding: 4px 10px; border-radius: 7px; border: none; font-size: 11.5px; font-weight: 700; cursor: pointer; background: ${this.editType === 'EXAMEN' ? 'var(--gcal-accent, #1a73e8)' : 'transparent'}; color: ${this.editType === 'EXAMEN' ? '#ffffff' : 'var(--gcal-secondary-text, #5f6368)'};">📋 Examen</button>
+              <button id="gcal-edit-type-entrega" type="button" style="padding: 4px 10px; border-radius: 7px; border: none; font-size: 11.5px; font-weight: 700; cursor: pointer; background: ${this.editType === 'ENTREGA' ? 'var(--gcal-accent, #1a73e8)' : 'transparent'}; color: ${this.editType === 'ENTREGA' ? '#ffffff' : 'var(--gcal-secondary-text, #5f6368)'};">🗓️ Entrega</button>
+            </div>
+            <button id="gcal-reschedule-btn-close-panel" type="button" aria-label="Cerrar panel de edición" style="
+              background: transparent;
+              border: none;
+              font-size: 16px;
+              cursor: pointer;
+              color: var(--gcal-secondary-text, #5f6368);
+              padding: 4px;
+              border-radius: 50%;
+            ">✕</button>
+          </div>
+        </div>
+
+        <!-- Asignatura y Título -->
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+          <div style="display: flex; flex-direction: column; gap: 4px;">
+            <label for="gcal-edit-input-subject" style="font-size: 11px; font-weight: 700; color: var(--gcal-secondary-text, #5f6368); text-transform: uppercase;">Asignatura</label>
+            <select id="gcal-edit-input-subject" style="padding: 7px 10px; border: 1px solid var(--gcal-border, #dadce0); border-radius: 8px; font-family: inherit; font-size: 12.5px; font-weight: 600; color: var(--gcal-text, #1f1f1f); background: var(--gcal-surface, #ffffff); outline: none;">
+              ${subjectOptions.map((s) => `<option value="${escapeHtml(s)}" ${s === this.editSubject ? 'selected' : ''}>${escapeHtml(s)}</option>`).join('')}
+            </select>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 4px;">
+            <label for="gcal-edit-input-title" style="font-size: 11px; font-weight: 700; color: var(--gcal-secondary-text, #5f6368); text-transform: uppercase;">Título</label>
+            <input id="gcal-edit-input-title" type="text" value="${escapeHtml(this.editTitle)}" style="padding: 7px 10px; border: 1px solid var(--gcal-border, #dadce0); border-radius: 8px; font-family: inherit; font-size: 12.5px; font-weight: 600; color: var(--gcal-text, #1f1f1f); background: var(--gcal-surface, #ffffff); outline: none;">
+          </div>
         </div>
 
         <!-- Atajos rápidos -->
@@ -669,7 +699,7 @@ export class AcademicDetailModal {
             box-shadow: 0 2px 6px rgba(26, 115, 232, 0.35);
             transition: all 0.15s ease;
           ">
-            <span>🚀 Confirmar y Mover</span>
+            <span>💾 Guardar cambios</span>
           </button>
         </div>
       </div>
@@ -951,7 +981,7 @@ export class AcademicDetailModal {
           </button>
         ` : '<div></div>'}
 
-        <!-- Right: Mover fecha / hora + Marcar hecha / Restaurar + Editor completo + Cerrar -->
+        <!-- Right: Editar evento + Marcar hecha / Restaurar + Editor completo + Cerrar -->
         <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
           <button id="gcal-detail-btn-open-reschedule" type="button" style="
             background: rgba(26, 115, 232, 0.08);
@@ -967,7 +997,7 @@ export class AcademicDetailModal {
             gap: 6px;
             transition: all 0.15s ease;
           " onmouseover="this.style.background='rgba(26, 115, 232, 0.18)'" onmouseout="this.style.background='rgba(26, 115, 232, 0.08)'">
-            <span>📅</span> <span>Mover fecha / hora</span>
+            <span>✏️</span> <span>Editar evento</span>
           </button>
           ${isEntrega ? `
             ${detail.isCompleted ? `
@@ -1259,6 +1289,9 @@ export class AcademicDetailModal {
           // Direct fallback for testing or mock environments
           res = { success: true };
         }
+        if (res && res.success) {
+          GoogleCalendarAdapter.getInstance().confirmEventDeletedInCloud(detail.eventId);
+        }
 
         if (res && res.success === false) {
           throw new Error(res.error || 'Error al eliminar el evento de Google Calendar');
@@ -1460,17 +1493,43 @@ export class AcademicDetailModal {
       });
     });
 
-    // Confirm Move Button
+    // Type segmented control inside unified edit panel
+    const typeExBtn = this.modalOverlay.querySelector('#gcal-edit-type-examen') as HTMLButtonElement | null;
+    const typeEnBtn = this.modalOverlay.querySelector('#gcal-edit-type-entrega') as HTMLButtonElement | null;
+    const updateTypeBtns = () => {
+      if (typeExBtn) {
+        typeExBtn.style.background = this.editType === 'EXAMEN' ? 'var(--gcal-accent, #1a73e8)' : 'transparent';
+        typeExBtn.style.color = this.editType === 'EXAMEN' ? '#ffffff' : 'var(--gcal-secondary-text, #5f6368)';
+      }
+      if (typeEnBtn) {
+        typeEnBtn.style.background = this.editType === 'ENTREGA' ? 'var(--gcal-accent, #1a73e8)' : 'transparent';
+        typeEnBtn.style.color = this.editType === 'ENTREGA' ? '#ffffff' : 'var(--gcal-secondary-text, #5f6368)';
+      }
+    };
+    typeExBtn?.addEventListener('click', () => { this.editType = 'EXAMEN'; updateTypeBtns(); });
+    typeEnBtn?.addEventListener('click', () => { this.editType = 'ENTREGA'; updateTypeBtns(); });
+
+    // Confirm Unified Edit / Move Button
     const confirmMoveBtn = this.modalOverlay.querySelector('#gcal-reschedule-btn-confirm') as HTMLButtonElement;
     confirmMoveBtn?.addEventListener('click', async () => {
       confirmMoveBtn.disabled = true;
-      safeSetInnerHTML(confirmMoveBtn, '<span>⏳</span> <span>Moviendo evento en Google Calendar...</span>');
+      safeSetInnerHTML(confirmMoveBtn, '<span>⏳</span> <span>Guardando cambios en Google Calendar...</span>');
+
+      const subjectSelect = this.modalOverlay?.querySelector('#gcal-edit-input-subject') as HTMLSelectElement | null;
+      const titleInput = this.modalOverlay?.querySelector('#gcal-edit-input-title') as HTMLInputElement | null;
+      const nextType = this.editType || detail.type;
+      const nextSubject = (subjectSelect?.value || detail.subject).trim() || detail.subject;
+      const nextTitle = (titleInput?.value || detail.title).trim() || detail.title;
+      const metadataChanged =
+        nextType !== detail.type ||
+        nextSubject !== detail.subject ||
+        nextTitle !== detail.title;
 
       const newIsoDate = this.formatIsoDate(this.rescheduleDate);
       const newPayload: AcademicEventPayload = {
-        type: detail.type,
-        subject: detail.subject,
-        title: detail.title,
+        type: nextType,
+        subject: nextSubject,
+        title: nextTitle,
         description: detail.description,
         date: newIsoDate,
         startTime: this.rescheduleStartTime,
@@ -1479,7 +1538,11 @@ export class AcademicDetailModal {
 
       try {
         const adapter = GoogleCalendarAdapter.getInstance();
-        await adapter.moveAcademicEvent(detail.eventId, newPayload);
+        if (metadataChanged) {
+          await adapter.editAcademicEvent(detail.eventId, newPayload, detail.type);
+        } else {
+          await adapter.moveAcademicEvent(detail.eventId, newPayload);
+        }
 
         // Update local metadata in isolated storage [P0-03]
         try {

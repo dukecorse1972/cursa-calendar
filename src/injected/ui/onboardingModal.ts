@@ -1,7 +1,16 @@
-import { PREDEFINED_PALETTES, ColorPalette, getPaletteById } from '../../shared/palettes';
+import {
+  ColorPalette,
+  getPaletteById,
+  getAvailablePalettes,
+  canDeletePalette,
+  parsePaletteInput,
+  buildCustomPalette
+} from '../../shared/palettes';
 import { GoogleCalendarAdapter } from '../adapter/GoogleCalendarAdapter';
 import { safeSetInnerHTML, escapeHtml, setupFocusTrap } from '../utils/dom';
 import { getIsolatedItem, setIsolatedItem } from '../utils/storage';
+import { ThemeManager } from '../theme/ThemeManager';
+import { ThemePreference } from '../../shared/types';
 import {
   AcademicPlanConfig,
   PeriodRegime,
@@ -46,10 +55,13 @@ export class OnboardingModal {
   private isEditMode: boolean = false;
   private isPlanEditorOpen: boolean = false;
   private isPaletteMenuOpen: boolean = false;
+  private isPrivacyDrawerOpen: boolean = false;
   private isPrefsOpen: boolean = false;
   private hideBirthdays: boolean = true;
   private showOtherCalendars: boolean = true;
   private ensureAcademicCalendars: boolean = false;
+  private customPalettes: ColorPalette[] = [];
+  private hiddenPaletteIds: string[] = [];
   private academicPlan: AcademicPlanConfig = getAcademicPlan();
   private subjects: SubjectConfig[] = [
     { name: 'Matemáticas', color: '#98D5E8' },
@@ -109,11 +121,37 @@ export class OnboardingModal {
       this.showOtherCalendars = storedOtherCalendars === null ? true : storedOtherCalendars !== 'false';
       const storedEnsureCals = getIsolatedItem('gcal_academic_calendars_ensured');
       this.ensureAcademicCalendars = storedEnsureCals === 'true';
+
+      try {
+        const rawCustom = getIsolatedItem('gcal_custom_palettes');
+        this.customPalettes = rawCustom ? JSON.parse(rawCustom) : [];
+        if (!Array.isArray(this.customPalettes)) this.customPalettes = [];
+      } catch {
+        this.customPalettes = [];
+      }
+      try {
+        const rawHidden = getIsolatedItem('gcal_hidden_palettes');
+        this.hiddenPaletteIds = rawHidden ? JSON.parse(rawHidden) : [];
+        if (!Array.isArray(this.hiddenPaletteIds)) this.hiddenPaletteIds = [];
+      } catch {
+        this.hiddenPaletteIds = [];
+      }
     } catch (_) {}
   }
 
+  private savePaletteCatalog(): void {
+    try {
+      setIsolatedItem('gcal_custom_palettes', JSON.stringify(this.customPalettes));
+      setIsolatedItem('gcal_hidden_palettes', JSON.stringify(this.hiddenPaletteIds));
+    } catch (_) {}
+  }
+
+  private getActiveAvailablePalettes(): ColorPalette[] {
+    return getAvailablePalettes(this.customPalettes, this.hiddenPaletteIds);
+  }
+
   private applyPaletteColorsToSubjects(): void {
-    const palette = getPaletteById(this.selectedPaletteId);
+    const palette = getPaletteById(this.selectedPaletteId, this.customPalettes);
     this.subjects.forEach((sub, idx) => {
       const colorItem = palette.colors[idx % palette.colors.length];
       sub.color = colorItem.hex;
@@ -127,6 +165,7 @@ export class OnboardingModal {
     const hasConfiguredPlan = getIsolatedItem('gcal_academic_plan') !== null;
     this.isPlanEditorOpen = !isEditMode && !hasConfiguredPlan;
     this.isPaletteMenuOpen = false;
+    this.isPrivacyDrawerOpen = false;
     this.isPrefsOpen = false;
     this.cleanupOverlayAndListeners();
     this.injectBentoStyles();
@@ -651,13 +690,27 @@ export class OnboardingModal {
   }
 
   private renderPalettePopover(): string {
+    const available = this.getActiveAvailablePalettes();
+    const allowDelete = canDeletePalette(available.length);
     return `
-      <div id="gcal-palettes-popover" class="cursa-ob-palette-popover" style="display: ${this.isPaletteMenuOpen ? 'flex' : 'none'};">
-        <div style="font-size: 11px; font-weight: 700; letter-spacing: 0.4px; color: var(--gcal-secondary-text, #5f6368); padding: 2px 4px;">
-          SELECCIONAR PALETA DE ESTUDIO
+      <div id="gcal-palettes-popover" class="cursa-ob-palette-popover" style="display: ${this.isPaletteMenuOpen ? 'flex' : 'none'}; max-height: 410px; overflow-y: auto;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 2px 4px;">
+          <span style="font-size: 11px; font-weight: 700; letter-spacing: 0.4px; color: var(--gcal-secondary-text, #5f6368);">
+            PALETAS DE ESTUDIO (${available.length})
+          </span>
+          <button id="gcal-open-coolors-btn" type="button" style="
+            padding: 4px 10px;
+            border-radius: 7px;
+            border: none;
+            background: var(--gcal-accent, #1a73e8);
+            color: #ffffff;
+            font-size: 11px;
+            font-weight: 700;
+            cursor: pointer;
+          ">🎨 Abrir Coolors.co</button>
         </div>
         <div id="gcal-palettes-grid" style="display: flex; flex-direction: column; gap: 6px;">
-          ${PREDEFINED_PALETTES.map((pal) => {
+          ${available.map((pal) => {
             const isSelected = pal.id === this.selectedPaletteId;
             return `
               <div class="gcal-palette-card" data-palette-id="${pal.id}" style="
@@ -669,10 +722,10 @@ export class OnboardingModal {
                 display: flex;
                 align-items: center;
                 justify-content: space-between;
-                gap: 10px;
+                gap: 8px;
                 transition: all 0.14s ease;
               ">
-                <div style="min-width: 0;">
+                <div style="min-width: 0; flex: 1;">
                   <div style="font-size: 12.5px; font-weight: 700; color: var(--gcal-text, #1f1f1f); display: flex; align-items: center; gap: 5px;">
                     <span>${escapeHtml(pal.name)}</span>
                     ${isSelected ? '<span style="color: var(--gcal-accent, #1a73e8);">✓</span>' : ''}
@@ -681,7 +734,7 @@ export class OnboardingModal {
                     ${escapeHtml(pal.subtitle)}
                   </div>
                 </div>
-                <div style="display: flex; gap: 4px; flex-shrink: 0;">
+                <div style="display: flex; gap: 4px; flex-shrink: 0; align-items: center;">
                   ${pal.colors
                     .slice(0, 5)
                     .map(
@@ -697,10 +750,49 @@ export class OnboardingModal {
                   `
                     )
                     .join('')}
+                  ${
+                    allowDelete
+                      ? `<button type="button" class="gcal-delete-palette-btn" data-delete-palette-id="${pal.id}" title="Eliminar paleta" style="
+                          margin-left: 4px;
+                          width: 22px;
+                          height: 22px;
+                          border-radius: 6px;
+                          border: 1px solid transparent;
+                          background: transparent;
+                          color: var(--gcal-secondary-text, #5f6368);
+                          font-size: 13px;
+                          cursor: pointer;
+                        ">✕</button>`
+                      : ''
+                  }
                 </div>
               </div>
             `;
           }).join('')}
+        </div>
+        <div style="display: flex; gap: 6px; padding-top: 6px; border-top: 1px solid var(--gcal-border, #dadce0); margin-top: 2px;">
+          <input id="gcal-palette-url-input" type="text" placeholder="Pega URL de Coolors.co, Color Hunt o #HEX..." style="
+            flex: 1;
+            height: 30px;
+            padding: 0 9px;
+            border-radius: 8px;
+            border: 1px solid var(--gcal-border, #dadce0);
+            background: var(--gcal-bg, #ffffff);
+            color: var(--gcal-text, #1f1f1f);
+            font-size: 11.5px;
+            outline: none;
+          " />
+          <button id="gcal-palette-url-import-btn" type="button" style="
+            height: 30px;
+            padding: 0 10px;
+            border-radius: 8px;
+            border: 1px solid var(--gcal-border, #dadce0);
+            background: var(--gcal-surface, #ffffff);
+            color: var(--gcal-text, #1f1f1f);
+            font-size: 11.5px;
+            font-weight: 600;
+            cursor: pointer;
+          ">Instalar</button>
         </div>
       </div>
     `;
@@ -781,6 +873,9 @@ export class OnboardingModal {
 
           <div style="display: flex; align-items: center; gap: 7px; flex-shrink: 0;">
             <input type="file" id="gcal-backup-file-input" accept=".json,.cursa.json" style="display: none;" />
+            <button id="gcal-privacy-toggle-btn" type="button" class="cursa-ob-header-btn" title="Privacidad, cifrado DPAPI y copias automáticas" style="${this.isPrivacyDrawerOpen ? 'border-color: var(--gcal-accent, #1a73e8); color: var(--gcal-accent, #1a73e8); background: var(--gcal-selected, rgba(26,115,232,0.1));' : ''}">
+              <span>🔒</span> <span>Privacidad</span>
+            </button>
             <button id="gcal-import-backup-btn" type="button" class="cursa-ob-header-btn" title="Restaurar copia de seguridad portátil (.cursa.json)">
               <span>📤</span> <span>Importar</span>
             </button>
@@ -788,6 +883,30 @@ export class OnboardingModal {
               <span>📥</span> <span>Exportar .cursa</span>
             </button>
             <button id="gcal-onboarding-close" type="button" class="cursa-ob-close-btn" title="Cerrar (Esc)">✕</button>
+          </div>
+        </div>
+
+        <!-- 233: Direct Privacy & Backups Drawer (top-level, always easy to find) -->
+        <div id="gcal-privacy-drawer" style="
+          display: ${this.isPrivacyDrawerOpen ? 'flex' : 'none'};
+          flex-direction: column;
+          gap: 8px;
+          padding: 12px 24px;
+          background: var(--gcal-surface-hover, #f8fafd);
+          border-bottom: 1px solid var(--gcal-border, #dadce0);
+          font-size: 12px;
+          flex-shrink: 0;
+        ">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+            <strong style="color: var(--gcal-text, #1f1f1f);">🔒 Privacidad, Cifrado y Copias Automáticas</strong>
+            <span style="color: #188038; font-weight: 700; font-size: 11.5px;">0 servidores propios · 0 telemetría</span>
+          </div>
+          <div id="gcal-privacy-metrics" style="color: var(--gcal-secondary-text, #5f6368); line-height: 1.45;">
+            Calculando uso local y estado de copias automáticas…
+          </div>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button id="gcal-open-backups-folder-btn" type="button" class="cursa-ob-header-btn">📁 Abrir carpeta de backups</button>
+            <button id="gcal-repair-cals-btn" type="button" class="cursa-ob-header-btn">🩺 Comprobar Exámenes / Entregas</button>
           </div>
         </div>
 
@@ -1055,6 +1174,18 @@ export class OnboardingModal {
                 <input type="checkbox" id="gcal-pref-ensure-calendars" ${this.ensureAcademicCalendars ? 'checked' : ''} style="cursor: pointer; accent-color: var(--gcal-accent, #1a73e8);" />
                 <span>Crear calendarios 'Exámenes' y 'Entregas' en Google Calendar</span>
               </label>
+
+              <!-- 084: Appearance Selector -->
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 6px; border-top: 1px solid var(--gcal-border, #dadce0); margin-top: 4px;">
+                <span style="font-size: 12px; font-weight: 600; color: var(--gcal-text, #1f1f1f);">Apariencia (Papel Crema mate)</span>
+                <div style="display: inline-flex; gap: 3px; background: var(--gcal-surface, #ffffff); border: 1px solid var(--gcal-border, #dadce0); padding: 2px; border-radius: 8px;">
+                  ${(['AUTO', 'LIGHT', 'DARK', 'SEPIA'] as ThemePreference[]).map((pref) => {
+                    const activePref = ThemeManager.getInstance().getThemePreference();
+                    const labels: Record<ThemePreference, string> = { AUTO: 'Auto', LIGHT: '☀️ Claro', DARK: '🌙 Oscuro', SEPIA: '📜 Crema' };
+                    return `<button type="button" class="gcal-theme-pref-btn" data-theme-pref="${pref}" style="border:none;border-radius:6px;padding:3px 8px;font-size:11px;font-weight:600;cursor:pointer;background:${activePref === pref ? 'var(--gcal-accent,#1a73e8)' : 'transparent'};color:${activePref === pref ? '#ffffff' : 'var(--gcal-text,#1f1f1f)'};">${labels[pref]}</button>`;
+                  }).join('')}
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -1345,6 +1476,155 @@ export class OnboardingModal {
         this.refreshHostViews();
       });
     });
+
+    // 083: Delete Palette (enforcing minimum 1 palette)
+    this.modalOverlay.querySelectorAll<HTMLButtonElement>('.gcal-delete-palette-btn').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const available = this.getActiveAvailablePalettes();
+        if (!canDeletePalette(available.length)) return;
+        const targetId = btn.getAttribute('data-delete-palette-id') || '';
+        if (!targetId) return;
+
+        const isCustom = this.customPalettes.some((p) => p.id === targetId);
+        if (isCustom) {
+          this.customPalettes = this.customPalettes.filter((p) => p.id !== targetId);
+        } else if (!this.hiddenPaletteIds.includes(targetId)) {
+          this.hiddenPaletteIds.push(targetId);
+        }
+        this.savePaletteCatalog();
+
+        const remaining = this.getActiveAvailablePalettes();
+        if (this.selectedPaletteId === targetId && remaining.length > 0) {
+          this.selectedPaletteId = remaining[0].id;
+          this.applyPaletteColorsToSubjects();
+          this.persistLiveState();
+          this.refreshHostViews();
+        }
+        this.render();
+        this.showToast('Paleta eliminada');
+      });
+    });
+
+    // 083: Integrated Coolors.co Window Picker
+    const openCoolorsBtn = this.modalOverlay.querySelector('#gcal-open-coolors-btn');
+    openCoolorsBtn?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const api = typeof window !== 'undefined' ? (window as any).gcalDesktopAPI : null;
+      if (api && typeof api.openCoolorsPicker === 'function') {
+        const res = await api.openCoolorsPicker();
+        if (res && res.installed && Array.isArray(res.colors) && res.colors.length >= 2) {
+          const newPal = buildCustomPalette(res.name || 'Coolors', res.colors, 'Coolors.co');
+          this.customPalettes.push(newPal);
+          this.savePaletteCatalog();
+          this.selectedPaletteId = newPal.id;
+          this.applyPaletteColorsToSubjects();
+          this.persistLiveState();
+          this.refreshHostViews();
+          this.isPaletteMenuOpen = false;
+          this.render();
+          this.showToast(`🎨 Paleta "${newPal.name}" instalada y aplicada`);
+        }
+      } else {
+        this.showToast('Abre Cursa en escritorio para usar la ventana integrada de Coolors.co');
+      }
+    });
+
+    // 083: Direct URL / #HEX Palette Importer
+    const importPalBtn = this.modalOverlay.querySelector('#gcal-palette-url-import-btn');
+    importPalBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const inp = this.modalOverlay?.querySelector<HTMLInputElement>('#gcal-palette-url-input');
+      const cols = parsePaletteInput(inp?.value || '');
+      if (!cols) {
+        this.showToast('Pega una URL de Coolors.co, Color Hunt o al menos 2 códigos #HEX');
+        return;
+      }
+      const newPal = buildCustomPalette('Paleta Importada', cols, 'URL / HEX');
+      this.customPalettes.push(newPal);
+      this.savePaletteCatalog();
+      this.selectedPaletteId = newPal.id;
+      this.applyPaletteColorsToSubjects();
+      this.persistLiveState();
+      this.refreshHostViews();
+      this.isPaletteMenuOpen = false;
+      this.render();
+      this.showToast(`🎨 Paleta instalada (${cols.length} colores)`);
+    });
+
+    // 084: Appearance Selector
+    this.modalOverlay.querySelectorAll<HTMLButtonElement>('.gcal-theme-pref-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const pref = btn.getAttribute('data-theme-pref') as ThemePreference;
+        if (pref) {
+          ThemeManager.getInstance().setThemePreference(pref);
+          this.render();
+        }
+      });
+    });
+
+    // 233 + 225 + 226 + 080: Privacy, Backups & Calendar Health inside Preferences
+    const openBackupsBtn = this.modalOverlay.querySelector('#gcal-open-backups-folder-btn');
+    openBackupsBtn?.addEventListener('click', () => {
+      const api = typeof window !== 'undefined' ? (window as any).gcalDesktopAPI : null;
+      if (api && typeof api.openAutoBackupsFolder === 'function') {
+        api.openAutoBackupsFolder();
+      }
+    });
+
+    const repairCalsBtn = this.modalOverlay.querySelector('#gcal-repair-cals-btn');
+    repairCalsBtn?.addEventListener('click', async () => {
+      const health = GoogleCalendarAdapter.getInstance().getAcademicCalendarsHealth();
+      if (health.missing.length === 0) {
+        this.showToast('✅ Tus calendarios Exámenes y Entregas están correctamente configurados');
+        return;
+      }
+      const api = typeof window !== 'undefined' ? (window as any).gcalDesktopAPI : null;
+      if (api && typeof api.ensureAcademicCalendarsBackground === 'function') {
+        await api.ensureAcademicCalendarsBackground(health.missing);
+        this.showToast(`✅ Creados calendarios: ${health.missing.join(', ')}`);
+      }
+    });
+
+    const privacyToggleBtn = this.modalOverlay.querySelector('#gcal-privacy-toggle-btn');
+    privacyToggleBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.syncInputsToState();
+      this.isPrivacyDrawerOpen = !this.isPrivacyDrawerOpen;
+      this.isPaletteMenuOpen = false;
+      this.render();
+    });
+
+    if (this.isPrivacyDrawerOpen) {
+      const metricsEl = this.modalOverlay.querySelector('#gcal-privacy-metrics');
+      if (metricsEl) {
+        let localBytes = 0;
+        try {
+          if (typeof localStorage !== 'undefined') {
+            for (let i = 0; i < localStorage.length; i++) {
+              const k = localStorage.key(i) || '';
+              if (k.startsWith('gcal_')) {
+                localBytes += (k.length + (localStorage.getItem(k) || '').length) * 2;
+              }
+            }
+          }
+        } catch (_) {}
+        const kbStr = (localBytes / 1024).toFixed(1);
+        const api = typeof window !== 'undefined' ? (window as any).gcalDesktopAPI : null;
+        Promise.all([
+          api?.getSecureGeminiKeyStatus ? api.getSecureGeminiKeyStatus().catch(() => null) : Promise.resolve(null),
+          api?.getAutoBackupInfo ? api.getAutoBackupInfo().catch(() => null) : Promise.resolve(null)
+        ]).then(([keyStatus, backupInfo]) => {
+          const dpapiStr = keyStatus?.encrypted
+            ? 'Clave Gemini: 🔐 Cifrada (Windows DPAPI)'
+            : 'Clave Gemini: Sin clave o modo local';
+          const backupStr = backupInfo
+            ? `Auto-backups: ${backupInfo.count}/10 copias (${(backupInfo.totalBytes / 1024).toFixed(0)} KB)`
+            : 'Auto-backups: Activos en disco';
+          metricsEl.textContent = `Almacenamiento local: ${kbStr} KB · ${dpapiStr} · ${backupStr}`;
+        });
+      }
+    }
 
     // Career totalYears selector
     const yearBtns = this.modalOverlay.querySelectorAll('.gcal-plan-years-btn');

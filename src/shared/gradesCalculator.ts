@@ -20,6 +20,55 @@ function round1(n: number): number {
   return Math.round(n * 10) / 10;
 }
 
+export interface ParsedGradeInput {
+  grade10: number | null;
+  rawScore: number | null;
+  rawMax: number | null;
+  wasConverted: boolean;
+}
+
+/**
+ * Parses a user-entered grade string supporting:
+ * - Standard 0-10 scale (comma or dot decimals)
+ * - Direct item points scale (`mode === 'pts'`, max = item weight / 10, e.g. 2.5 over 3.0 for 30%)
+ * - Explicit fractions anywhere (e.g. "2.5/3" or "14/20")
+ */
+export function parseGradeInputValue(
+  raw: string,
+  itemWeight: number,
+  mode: '10' | 'pts' = '10'
+): ParsedGradeInput {
+  const clean = (raw || '').trim().replace(/,/g, '.');
+  if (!clean) {
+    return { grade10: null, rawScore: null, rawMax: null, wasConverted: false };
+  }
+
+  if (clean.includes('/')) {
+    const parts = clean.split('/').map((p) => parseFloat(p.trim()));
+    if (parts.length === 2 && !isNaN(parts[0]) && !isNaN(parts[1]) && parts[1] > 0) {
+      const clampedNum = Math.max(0, parts[0]);
+      const g10 = Math.min(10, Math.max(0, round2((clampedNum / parts[1]) * 10)));
+      return { grade10: g10, rawScore: round2(clampedNum), rawMax: round2(parts[1]), wasConverted: true };
+    }
+    return { grade10: null, rawScore: null, rawMax: null, wasConverted: false };
+  }
+
+  const val = parseFloat(clean);
+  if (isNaN(val) || !isFinite(val)) {
+    return { grade10: null, rawScore: null, rawMax: null, wasConverted: false };
+  }
+
+  if (mode === 'pts') {
+    const maxPts = itemWeight > 0 ? round2(itemWeight / 10) : 10;
+    const clampedPts = Math.max(0, Math.min(maxPts, val));
+    const g10 = maxPts > 0 ? Math.min(10, Math.max(0, round2((clampedPts / maxPts) * 10))) : 0;
+    return { grade10: g10, rawScore: round2(clampedPts), rawMax: maxPts, wasConverted: true };
+  }
+
+  const g10 = Math.min(10, Math.max(0, round2(val)));
+  return { grade10: g10, rawScore: g10, rawMax: 10, wasConverted: false };
+}
+
 function hasValidGrade(val: unknown): val is number {
   return typeof val === 'number' && !isNaN(val) && isFinite(val);
 }

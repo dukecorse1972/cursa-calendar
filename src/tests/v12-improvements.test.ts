@@ -1,0 +1,224 @@
+import { describe, it } from 'node:test';
+import * as assert from 'node:assert/strict';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+
+import { parseGradeInputValue } from '../shared/gradesCalculator';
+import {
+  parsePaletteInput,
+  buildCustomPalette,
+  getAvailablePalettes,
+  canDeletePalette,
+  PREDEFINED_PALETTES
+} from '../shared/palettes';
+import { getTokens } from '../injected/theme/tokens';
+import {
+  saveEncryptedSecret,
+  readEncryptedSecret,
+  deleteEncryptedSecret,
+  hasEncryptedSecret,
+  saveRotatingAutoBackup,
+  getAutoBackupStats
+} from '../main/secureStorage';
+import { buildUnifiedEditEventScript } from '../main/gcalAutomation';
+import { GoogleCalendarAdapter } from '../injected/adapter/GoogleCalendarAdapter';
+import { pushSubjectGradesVersion, getSubjectGradesHistory } from '../injected/services/gradesStorage';
+
+// Minimal localStorage polyfill for Node unit tests
+function installMockLocalStorage(): Map<string, string> {
+  const store = new Map<string, string>();
+  (globalThis as any).localStorage = {
+    getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+    setItem: (k: string, v: string) => { store.set(k, String(v)); },
+    removeItem: (k: string) => { store.delete(k); },
+    clear: () => { store.clear(); },
+    key: (i: number) => Array.from(store.keys())[i] ?? null,
+    get length() { return store.size; }
+  };
+  return store;
+}
+
+describe('27. Cursa v1.2 Improvements Verification Suite', () => {
+  it('parseGradeInputValue converts direct item points (2.5 over 3.0 for 30%) and fractions (2.5/3, 14/20)', () => {
+    const pts = parseGradeInputValue('2,5', 30, 'pts');
+    assert.equal(pts.grade10, 8.33);
+    assert.equal(pts.rawScore, 2.5);
+    assert.equal(pts.rawMax, 3);
+
+    const frac = parseGradeInputValue('14/20', 25, '10');
+    assert.equal(frac.grade10, 7);
+    assert.equal(frac.rawScore, 14);
+    assert.equal(frac.rawMax, 20);
+
+    const std = parseGradeInputValue('7,85', 50, '10');
+    assert.equal(std.grade10, 7.85);
+
+    const empty = parseGradeInputValue('', 30, 'pts');
+    assert.equal(empty.grade10, null);
+  });
+
+  it('083: parsePaletteInput parses Coolors.co URLs, Color Hunt URLs, and #HEX lists', () => {
+    const coolors = parsePaletteInput('https://coolors.co/palette/264653-2a9d8f-e9c46a-f4a261-e76f51');
+    assert.deepEqual(coolors, ['#264653', '#2A9D8F', '#E9C46A', '#F4A261', '#E76F51']);
+
+    const colorHunt = parsePaletteInput('https://colorhunt.co/palette/222831393e4600adb5eeeeee');
+    assert.deepEqual(colorHunt, ['#222831', '#393E46', '#00ADB5', '#EEEEEE']);
+
+    const hexList = parsePaletteInput('#cdb4db, #ffc8dd, #bde0fe');
+    assert.deepEqual(hexList, ['#CDB4DB', '#FFC8DD', '#BDE0FE']);
+
+    assert.equal(parsePaletteInput('not-a-palette'), null);
+  });
+
+  it('083: enforces minimum 1 palette at all times when deleting palettes', () => {
+    assert.equal(canDeletePalette(2), true);
+    assert.equal(canDeletePalette(1), false);
+    assert.equal(canDeletePalette(0), false);
+
+    const allIds = PREDEFINED_PALETTES.map((p) => p.id);
+    const available = getAvailablePalettes([], allIds);
+    assert.equal(available.length, 1);
+
+    const custom = buildCustomPalette('My Coolors', ['#AABBCC', '#112233']);
+    assert.equal(custom.colors.length, 2);
+  });
+
+  it('084: SEPIA_THEME provides warm matte low-luminance tokens', () => {
+    const sepia = getTokens('SEPIA');
+    assert.equal(sepia.background, '#e2d8c3');
+    assert.equal(sepia.surface, '#eae1ce');
+    assert.equal(sepia.text, '#2a231c');
+  });
+
+  it('059: subject grades history stores up to 5 independent snapshots', () => {
+    installMockLocalStorage();
+    for (let i = 1; i <= 7; i++) {
+      pushSubjectGradesVersion(
+        'Física',
+        {
+          subjectName: 'Física',
+          credits: 6,
+          items: [{ id: `i_${i}`, name: `Parcial ${i}`, type: 'EXAMEN', weight: 100, grade: null }],
+          updatedAt: Date.now()
+        },
+        'Gemini IA',
+        `Versión ${i}`
+      );
+    }
+    const hist = getSubjectGradesHistory('Física');
+    assert.equal(hist.length, 5);
+    assert.equal(hist[0].summary, 'Versión 7');
+    assert.equal(hist[4].summary, 'Versión 3');
+  });
+
+  it('184: pruneStaleDeletedEvents only purges cloudConfirmed entries older than 30 days', () => {
+    const store = installMockLocalStorage();
+    const now = Date.now();
+    const oldMs = now - 35 * 24 * 60 * 60 * 1000;
+    const recentMs = now - 5 * 24 * 60 * 60 * 1000;
+    store.set(
+      'gcal_deleted_events',
+      JSON.stringify([
+        { id: 'old_confirmed', deletedAt: oldMs, cloudConfirmed: true },
+        { id: 'old_unconfirmed', deletedAt: oldMs, cloudConfirmed: false },
+        { id: 'recent_confirmed', deletedAt: recentMs, cloudConfirmed: true }
+      ])
+    );
+
+    const adapter = GoogleCalendarAdapter.getInstance();
+    (adapter as any).loadDeletedEventsFromStorage();
+    const pruned = adapter.pruneStaleDeletedEvents(now);
+    assert.equal(pruned, 1);
+
+    const remaining = JSON.parse(store.get('gcal_deleted_events') || '[]');
+    const ids = remaining.map((r: any) => r.id);
+    assert.ok(!ids.includes('old_confirmed'));
+    assert.ok(ids.includes('old_unconfirmed'));
+    assert.ok(ids.includes('recent_confirmed'));
+  });
+
+  it('225 & 226: secureStorage encrypts/decrypts secrets and rotates auto-backups atomically', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cursa-v12-test-'));
+    try {
+      const secretsDir = path.join(tmpDir, 'secrets');
+      const backupsDir = path.join(tmpDir, 'backups');
+
+      // Mock reversible encryption (simulating Windows DPAPI safeStorage)
+      const enc = (s: string) => Buffer.from(s, 'utf8').reverse();
+      const dec = (b: Buffer) => Buffer.from(b).reverse().toString('utf8');
+
+      saveEncryptedSecret(secretsDir, 'dario_uni_es', 'AIzaSyTEST123456', enc);
+      assert.equal(hasEncryptedSecret(secretsDir, 'dario_uni_es'), true);
+      assert.equal(readEncryptedSecret(secretsDir, 'dario_uni_es', dec), 'AIzaSyTEST123456');
+      deleteEncryptedSecret(secretsDir, 'dario_uni_es');
+      assert.equal(hasEncryptedSecret(secretsDir, 'dario_uni_es'), false);
+
+      // Rotating auto-backups with deduplication
+      const snap1 = JSON.stringify({ schema: 'cursa-portable-backup', exportedAt: '2026-12-01T10:00:00Z', data: 1 });
+      const snap1Dup = JSON.stringify({ schema: 'cursa-portable-backup', exportedAt: '2026-12-01T12:00:00Z', data: 1 });
+
+      const r1 = saveRotatingAutoBackup(backupsDir, snap1, '2026-12-01', 3);
+      assert.equal(r1.saved, true);
+      assert.equal(r1.count, 1);
+
+      const rDup = saveRotatingAutoBackup(backupsDir, snap1Dup, '2026-12-02', 3);
+      assert.equal(rDup.saved, false);
+      assert.equal(rDup.skippedDuplicate, true);
+
+      // Create 4 distinct snapshots with maxCopies=3 -> rotates down to 3
+      for (let d = 2; d <= 5; d++) {
+        saveRotatingAutoBackup(
+          backupsDir,
+          JSON.stringify({ schema: 'cursa-portable-backup', data: d }),
+          `2026-12-0${d}`,
+          3
+        );
+      }
+      const stats = getAutoBackupStats(backupsDir);
+      assert.equal(stats.count, 3);
+      assert.ok(stats.totalBytes > 0);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('Unified edit script generates syntactically valid JS respecting R1 (NFD) and R2 (#xCalSel)', () => {
+    const script = buildUnifiedEditEventScript('[EXAMEN] Física - Parcial', '2026-12-10', '09:30', '11:30', 'Temas 1-3', false, true);
+    assert.ok(script.includes("normalize('NFD')"));
+    assert.ok(script.includes('#xCalSel [role="combobox"]'));
+    assert.doesNotThrow(() => new Function(script));
+  });
+
+  it('080: getAcademicCalendarsHealth detects missing Exámenes/Entregas without touching user data', () => {
+    const prevDoc = (globalThis as any).document;
+    try {
+      const makeRow = (text: string) => ({
+        textContent: text,
+        getAttribute: () => text
+      });
+      // Case 1: Only "Matemáticas" and "Entregas" present -> missing "Exámenes"
+      (globalThis as any).document = {
+        querySelectorAll: () => [makeRow('Matemáticas'), makeRow('Entregas')]
+      };
+      const adapter = GoogleCalendarAdapter.getInstance();
+      const missingExam = adapter.getAcademicCalendarsHealth();
+      assert.equal(missingExam.hydrated, true);
+      assert.equal(missingExam.hasExamenes, false);
+      assert.equal(missingExam.hasEntregas, true);
+      assert.deepEqual(missingExam.missing, ['Exámenes']);
+
+      // Case 2: Both present (including accented "Exámenes") -> healthy
+      (globalThis as any).document = {
+        querySelectorAll: () => [makeRow('Matemáticas'), makeRow('Exámenes'), makeRow('Entregas')]
+      };
+      const healthy = adapter.getAcademicCalendarsHealth();
+      assert.equal(healthy.hydrated, true);
+      assert.equal(healthy.hasExamenes, true);
+      assert.equal(healthy.hasEntregas, true);
+      assert.deepEqual(healthy.missing, []);
+    } finally {
+      (globalThis as any).document = prevDoc;
+    }
+  });
+});

@@ -69,6 +69,13 @@ export class GradesModule {
       if (content) {
         GradesSimulatorView.getInstance().mount(content);
       }
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => {
+          this.overlayEl?.classList.add('is-visible');
+        });
+      } else {
+        this.overlayEl.classList.add('is-visible');
+      }
     }
     this.updateBrandText();
     this.closeDropdownMenu();
@@ -77,6 +84,7 @@ export class GradesModule {
   public showCalendarView(): void {
     this.isGradesViewActive = false;
     if (this.overlayEl) {
+      this.overlayEl.classList.remove('is-visible');
       this.overlayEl.style.display = 'none';
     }
     this.updateBrandText();
@@ -113,6 +121,20 @@ export class GradesModule {
         background: var(--gcal-bg, var(--gcal-background, #1f1f1f));
         color: var(--gcal-text, #e8eaed);
         box-sizing: border-box;
+        opacity: 0;
+        transform: translateY(6px) scale(0.992);
+        transition: opacity 0.16s cubic-bezier(0.2, 0.8, 0.2, 1),
+                    transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
+      }
+      #cursa-grades-view-overlay.is-visible {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #cursa-grades-view-overlay {
+          transition: none !important;
+          transform: none !important;
+        }
       }
 
       .cursa-grades-tabs-scroll {

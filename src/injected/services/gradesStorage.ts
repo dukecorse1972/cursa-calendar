@@ -56,6 +56,54 @@ export function deleteSubjectGrades(subjectName: string, skipArchiveSync: boolea
   }
 }
 
+export interface SubjectGradesVersion {
+  id: string;
+  savedAt: number;
+  source: 'Gemini IA' | 'Modo Local' | 'Manual';
+  summary: string;
+  config: SubjectGradesConfig;
+}
+
+const GRADES_HISTORY_PREFIX = 'gcal_grades_history_';
+const MAX_GRADES_HISTORY_VERSIONS = 5;
+
+export function getSubjectGradesHistory(subjectName: string): SubjectGradesVersion[] {
+  if (!subjectName) return [];
+  const key = `${GRADES_HISTORY_PREFIX}${subjectName.toLowerCase().trim()}`;
+  const raw = getIsolatedItem(key);
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as SubjectGradesVersion[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function pushSubjectGradesVersion(
+  subjectName: string,
+  config: SubjectGradesConfig,
+  source: SubjectGradesVersion['source'] = 'Gemini IA',
+  summary: string = ''
+): SubjectGradesVersion[] {
+  if (!subjectName || !config) return [];
+  const key = `${GRADES_HISTORY_PREFIX}${subjectName.toLowerCase().trim()}`;
+  const existing = getSubjectGradesHistory(subjectName);
+  const cleanSummary = (summary || `${config.items.length} hitos`).trim().slice(0, 100);
+  const entry: SubjectGradesVersion = {
+    id: `ver_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    savedAt: Date.now(),
+    source,
+    summary: cleanSummary,
+    config: JSON.parse(JSON.stringify(config))
+  };
+  const updated = [entry, ...existing].slice(0, MAX_GRADES_HISTORY_VERSIONS);
+  try {
+    setIsolatedItem(key, JSON.stringify(updated));
+  } catch (_) {}
+  return updated;
+}
+
 export function createInitialSubjectGrades(subjectName: string, credits: number = 6): SubjectGradesConfig {
   return {
     subjectName,

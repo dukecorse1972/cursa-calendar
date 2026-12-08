@@ -575,3 +575,131 @@ export function buildCreateCalendarScript(calName: string): string {
     }
   })()`;
 }
+
+/**
+ * Builds the script for unified in-place editing of an academic event:
+ * updates title ([TYPE] Subject - Title), date, start/end time, description,
+ * and optionally routes to the target academic calendar (Exámenes <-> Entregas)
+ * respecting R1 (NFD normalization) and R2 (#xCalSel [role="combobox"]).
+ */
+export function buildUnifiedEditEventScript(
+  formattedTitle: string,
+  newDate: string,
+  newStartTime?: string,
+  newEndTime?: string,
+  description?: string,
+  isEntrega: boolean = false,
+  changeCalendar: boolean = false
+): string {
+  const safeTitle = JSON.stringify(formattedTitle || '');
+  const safeDate = JSON.stringify(newDate || '');
+  const safeStart = JSON.stringify(newStartTime || '');
+  const safeEnd = JSON.stringify(newEndTime || '');
+  const safeDesc = description !== undefined ? JSON.stringify(description) : 'null';
+
+  return `(async () => {
+    ${REALISTIC_CLICK_FUNCTION}
+    const norm = (str) => (str || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase();
+    const setVal = (el, val) => {
+      if (!el || !val) return;
+      const proto = el.tagName.toLowerCase() === 'textarea'
+        ? window.HTMLTextAreaElement.prototype
+        : window.HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+      if (setter) setter.call(el, val);
+      else el.value = val;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      el.dispatchEvent(new Event('blur', { bubbles: true }));
+    };
+
+    const startMs = Date.now();
+    let titleInput = null;
+    let dateInput = null;
+    let saveBtn = null;
+    const saveSelectors = ${JSON.stringify(RESILIENT_SELECTORS.saveButton)};
+
+    while (Date.now() - startMs < 9000) {
+      titleInput = document.querySelector('#xTiIn, input[aria-label*="Título" i], input[aria-label*="Title" i], input[placeholder*="Añade un título" i], input[placeholder*="Add title" i]');
+      dateInput = document.querySelector('#xStDaIn, input[aria-label*="Fecha de inicio" i], input[aria-label*="Start date" i]');
+      for (const sel of saveSelectors) {
+        saveBtn = document.querySelector(sel);
+        if (saveBtn) break;
+      }
+      if ((titleInput || dateInput) && saveBtn) break;
+      await new Promise(r => setTimeout(r, 250));
+    }
+
+    if (!saveBtn) throw new Error('Save button not found in unified edit');
+
+    if (titleInput && ${safeTitle}) {
+      setVal(titleInput, ${safeTitle});
+      await new Promise(r => setTimeout(r, 150));
+    }
+
+    if (dateInput && ${safeDate}) {
+      setVal(dateInput, ${safeDate});
+      const endDateInput = document.querySelector('#xEnDaIn, input[aria-label*="Fecha de finalización" i], input[aria-label*="End date" i]');
+      if (endDateInput) setVal(endDateInput, ${safeDate});
+      await new Promise(r => setTimeout(r, 180));
+    }
+
+    if (${safeStart}) {
+      const startTimeInput = document.querySelector('#xStTiIn, input[aria-label*="Hora de inicio" i], input[aria-label*="Start time" i]');
+      if (startTimeInput) setVal(startTimeInput, ${safeStart});
+    }
+    if (${safeEnd}) {
+      const endTimeInput = document.querySelector('#xEnTiIn, input[aria-label*="Hora de finalización" i], input[aria-label*="End time" i]');
+      if (endTimeInput) setVal(endTimeInput, ${safeEnd});
+    }
+
+    const nextDesc = ${safeDesc};
+    if (nextDesc !== null) {
+      const descEl = document.querySelector('#xDescIn, [aria-label*="Descripción" i], [aria-label*="Description" i], [role="textbox"][aria-multiline="true"]');
+      if (descEl) {
+        if (descEl.tagName.toLowerCase() === 'textarea' || descEl.tagName.toLowerCase() === 'input') {
+          setVal(descEl, nextDesc);
+        } else {
+          descEl.focus();
+          descEl.innerText = nextDesc;
+          descEl.dispatchEvent(new Event('input', { bubbles: true }));
+          descEl.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      }
+    }
+
+    let switchedCalendar = !${changeCalendar};
+    if (${changeCalendar}) {
+      const calSelectors = ['#xCalSel [role="combobox"]', ...${JSON.stringify(RESILIENT_SELECTORS.calendarDropdownTrigger)}];
+      let trigger = null;
+      for (const sel of calSelectors) {
+        trigger = document.querySelector(sel);
+        if (trigger) break;
+      }
+      if (trigger) {
+        triggerRealisticClick(trigger);
+        await new Promise(r => setTimeout(r, 450));
+        const options = Array.from(document.querySelectorAll('[role="option"], [role="menuitem"], li'));
+        const target = options.find((opt) => {
+          const t = norm(opt.textContent || opt.getAttribute('aria-label') || '');
+          return ${isEntrega}
+            ? (t.includes('entrega') || t.includes('entegra') || t.includes('assignment') || t.includes('deadline'))
+            : (t.includes('examen') || t.includes('exam'));
+        });
+        if (target) {
+          triggerRealisticClick(target);
+          switchedCalendar = true;
+          await new Promise(r => setTimeout(r, 350));
+        }
+      }
+    }
+
+    if (${changeCalendar} && !switchedCalendar) {
+      throw new Error('Could not switch target academic calendar in-place');
+    }
+
+    triggerRealisticClick(saveBtn);
+    await new Promise(r => setTimeout(r, 350));
+    return { success: true, switchedCalendar };
+  })()`;
+}
