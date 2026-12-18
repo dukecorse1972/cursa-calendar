@@ -76,7 +76,7 @@ export function destroyCustomLayer(): void {
   AcademicPanel.getInstance().destroy();
   CreatorModal.getInstance().destroy();
   AcademicDetailModal.getInstance().destroy();
-  OnboardingModal.getInstance().close();
+  OnboardingModal.destroyIfInstantiated();
   GradesModule.getInstance().destroy();
   FullEditorNavigation.getInstance().destroy();
   AppState.getInstance().destroy();

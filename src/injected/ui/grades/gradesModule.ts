@@ -1,5 +1,6 @@
 import { safeSetInnerHTML, escapeHtml } from '../../utils/dom';
 import { GradesSimulatorView } from './gradesSimulatorView';
+import { CalendarPickerMode } from './calendarPickerMode';
 
 export class GradesModule {
   private static instance: GradesModule | null = null;
@@ -618,6 +619,11 @@ export class GradesModule {
           this.closeDropdownMenu();
           return;
         }
+        if (CalendarPickerMode.getInstance().isActive()) {
+          e.preventDefault();
+          CalendarPickerMode.getInstance().cancel();
+          return;
+        }
         if (this.isGradesViewActive) {
           const chatModal = document.querySelector('#cursa-grades-chat-modal-overlay');
           if (!chatModal) {
@@ -645,6 +651,7 @@ export class GradesModule {
   }
 
   public destroy(): void {
+    CalendarPickerMode.destroyIfInstantiated();
     this.closeDropdownMenu();
     this.showCalendarView();
     GradesSimulatorView.destroyIfInstantiated();

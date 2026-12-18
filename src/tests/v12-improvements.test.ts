@@ -31,6 +31,8 @@ import { sanitizeLogLine, createRotatingFileLogSink } from '../main/fileLogger';
 import { FullEditorNavigation } from '../injected/ui/fullEditorNavigation';
 import { injectGradesStyles, GRADES_STYLES_ID } from '../injected/ui/grades/gradesStyles';
 import { GradesChatModal } from '../injected/ui/grades/gradesChatModal';
+import { OnboardingModal } from '../injected/ui/onboardingModal';
+import { CalendarPickerMode } from '../injected/ui/grades/calendarPickerMode';
 import {
   saveTermSnapshotToArchive,
   flushPendingAutoBackup,
@@ -826,6 +828,55 @@ describe('27. Cursa v1.2 Improvements Verification Suite', () => {
       }
     } finally {
       (globalThis as any).document = prevDoc;
+      (globalThis as any).window = prevWin;
+    }
+  });
+
+  it('OPT-09c: OnboardingModal.destroyIfInstantiated does not mark completed on logout and CalendarPickerMode cleans up on destroy', () => {
+    const store = new Map<string, string>();
+    const prevLocal = (globalThis as any).localStorage;
+    const prevWin = (globalThis as any).window;
+    let removedClicks = 0;
+
+    try {
+      (globalThis as any).localStorage = {
+        getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+        setItem: (k: string, v: string) => store.set(k, String(v)),
+        removeItem: (k: string) => store.delete(k),
+        clear: () => store.clear(),
+        key: (i: number) => Array.from(store.keys())[i] ?? null,
+        get length() { return store.size; }
+      };
+      (globalThis as any).window = {
+        location: { pathname: '/calendar/u/0/r' },
+        removeEventListener: (ev: string) => {
+          if (ev === 'click') removedClicks++;
+        }
+      };
+
+      // Reset singleton first
+      OnboardingModal.destroyIfInstantiated();
+      // Calling destroyIfInstantiated when never opened must NOT write gcal_academic_onboarding_completed
+      OnboardingModal.destroyIfInstantiated();
+      assert.equal(store.size, 0);
+
+      // Even if instantiated, destroy() must NOT write gcal_academic_onboarding_completed
+      OnboardingModal.getInstance();
+      OnboardingModal.destroyIfInstantiated();
+      assert.equal(store.has('gcal_academic_onboarding_completed'), false);
+
+      // CalendarPickerMode destroy cleans up active interceptor without invoking onCancelled
+      const picker = CalendarPickerMode.getInstance() as any;
+      let cancelCbCalled = false;
+      picker.isPicking = true;
+      picker.clickInterceptor = () => {};
+      picker.onCancelled = () => { cancelCbCalled = true; };
+      assert.equal(picker.isActive(), true);
+      CalendarPickerMode.destroyIfInstantiated();
+      assert.equal(removedClicks, 1);
+      assert.equal(cancelCbCalled, false);
+    } finally {
+      (globalThis as any).localStorage = prevLocal;
       (globalThis as any).window = prevWin;
     }
   });

@@ -216,6 +216,17 @@ export class OnboardingModal {
     }
   }
 
+  public static destroyIfInstantiated(): void {
+    if (OnboardingModal.instance) {
+      OnboardingModal.instance.destroy();
+    }
+  }
+
+  public destroy(): void {
+    this.cleanupOverlayAndListeners();
+    OnboardingModal.instance = null;
+  }
+
   private persistLiveState(): void {
     try {
       const validSubjects = this.subjects.filter((s) => s && typeof s.name === 'string' && s.name.trim().length > 0);
