@@ -909,4 +909,33 @@ describe('27. Cursa v1.2 Improvements Verification Suite', () => {
       globalThis.clearTimeout = prevClearTimeout;
     }
   });
+
+  it('OPT-10a: backup fingerprint cache stays coherent if backup file is modified or deleted externally', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cursa-opt10a-'));
+    try {
+      const payloadA = JSON.stringify({ schema: 'cursa-portable-backup', exportedAt: '2026-12-18T10:00:00Z', data: { v: 1 } });
+      const r1 = saveRotatingAutoBackup(tmpDir, payloadA, '2026-12-18');
+      assert.equal(r1.saved, true);
+      assert.ok(r1.filePath);
+
+      // Identical payload hits cache -> skippedDuplicate
+      const r2 = saveRotatingAutoBackup(tmpDir, payloadA, '2026-12-18');
+      assert.equal(r2.saved, false);
+      assert.equal(r2.skippedDuplicate, true);
+
+      // External modification of the file on disk invalidates cache (size/mtime mismatch) -> must rewrite
+      fs.writeFileSync(r1.filePath!, JSON.stringify({ schema: 'cursa-portable-backup', data: { v: 999, extra: 'external-edit' } }), 'utf8');
+      const r3 = saveRotatingAutoBackup(tmpDir, payloadA, '2026-12-18');
+      assert.equal(r3.saved, true);
+      assert.equal(r3.skippedDuplicate, false);
+
+      // External deletion of the file -> must recreate
+      fs.unlinkSync(r1.filePath!);
+      const r4 = saveRotatingAutoBackup(tmpDir, payloadA, '2026-12-18');
+      assert.equal(r4.saved, true);
+      assert.equal(r4.count, 1);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

@@ -34,8 +34,15 @@ export function getAccountBackupsDir(baseBackupsDir: string, accountKey?: string
 function atomicWriteFileSync(targetPath: string, data: Buffer | string): void {
   fs.mkdirSync(path.dirname(targetPath), { recursive: true });
   const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmpPath, data);
-  fs.renameSync(tmpPath, targetPath);
+  try {
+    fs.writeFileSync(tmpPath, data);
+    fs.renameSync(tmpPath, targetPath);
+  } catch (err) {
+    try {
+      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+    } catch (_) {}
+    throw err;
+  }
 }
 
 /**
@@ -135,6 +142,39 @@ function computeContentFingerprint(jsonContent: string): string {
   return crypto.createHash('sha256').update(jsonContent).digest('hex');
 }
 
+interface CachedFingerprintEntry {
+  fullPath: string;
+  mtimeMs: number;
+  size: number;
+  fingerprint: string;
+}
+
+const latestFingerprintCache = new Map<string, CachedFingerprintEntry>();
+
+function getLatestBackupFingerprint(
+  backupsDir: string,
+  latest: { fullPath: string; mtimeMs: number; size: number }
+): string {
+  const cached = latestFingerprintCache.get(backupsDir);
+  if (
+    cached &&
+    cached.fullPath === latest.fullPath &&
+    cached.mtimeMs === latest.mtimeMs &&
+    cached.size === latest.size
+  ) {
+    return cached.fingerprint;
+  }
+  const latestContent = fs.readFileSync(latest.fullPath, 'utf8');
+  const fingerprint = computeContentFingerprint(latestContent);
+  latestFingerprintCache.set(backupsDir, {
+    fullPath: latest.fullPath,
+    mtimeMs: latest.mtimeMs,
+    size: latest.size,
+    fingerprint
+  });
+  return fingerprint;
+}
+
 /**
  * Atomically saves a rotating automatic `.cursa.json` backup on disk, deduplicating identical snapshots
  * and keeping at most `maxCopies` backups.
@@ -160,8 +200,7 @@ export function saveRotatingAutoBackup(
 
   if (existing.length > 0) {
     try {
-      const latestContent = fs.readFileSync(existing[0].fullPath, 'utf8');
-      if (computeContentFingerprint(latestContent) === newFingerprint) {
+      if (getLatestBackupFingerprint(backupsDir, existing[0]) === newFingerprint) {
         const totalBytes = existing.reduce((s, f) => s + f.size, 0);
         return {
           saved: false,
@@ -178,11 +217,23 @@ export function saveRotatingAutoBackup(
     dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)
       ? dateStr
       : new Date().toISOString().slice(0, 10);
-  const filePath = path.join(backupsDir, `auto-${safeDate}.cursa.json`);
+  const fileName = `auto-${safeDate}.cursa.json`;
+  const filePath = path.join(backupsDir, fileName);
   atomicWriteFileSync(filePath, jsonContent);
 
-  // Rotate oldest backups beyond maxCopies
-  const updated = listAutoBackupFiles(backupsDir);
+  const writtenStat = fs.statSync(filePath);
+  const newEntry = { name: fileName, fullPath: filePath, mtimeMs: writtenStat.mtimeMs, size: writtenStat.size };
+  latestFingerprintCache.set(backupsDir, {
+    fullPath: filePath,
+    mtimeMs: writtenStat.mtimeMs,
+    size: writtenStat.size,
+    fingerprint: newFingerprint
+  });
+
+  // Update file list in memory instead of scanning the directory 2 additional times
+  const updated = [newEntry, ...existing.filter((f) => f.fullPath !== filePath)].sort(
+    (a, b) => b.mtimeMs - a.mtimeMs || b.name.localeCompare(a.name)
+  );
   if (updated.length > maxCopies) {
     const toRemove = updated.slice(maxCopies);
     for (const oldFile of toRemove) {
@@ -192,7 +243,7 @@ export function saveRotatingAutoBackup(
     }
   }
 
-  const finalFiles = listAutoBackupFiles(backupsDir);
+  const finalFiles = updated.slice(0, maxCopies);
   const totalBytes = finalFiles.reduce((s, f) => s + f.size, 0);
 
   return {
