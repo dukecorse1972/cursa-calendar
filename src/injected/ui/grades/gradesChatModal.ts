@@ -32,6 +32,7 @@ export class GradesChatModal {
   private isThinking: boolean = false;
   private mediaRecorder: MediaRecorder | null = null;
   private isRecordingVoice: boolean = false;
+  private activeVoiceTeardown: ((cancel: boolean) => void) | null = null;
 
   public static getInstance(): GradesChatModal {
     if (!GradesChatModal.instance) {
@@ -62,6 +63,11 @@ export class GradesChatModal {
   }
 
   public close(): void {
+    if (this.activeVoiceTeardown) {
+      const teardown = this.activeVoiceTeardown;
+      this.activeVoiceTeardown = null;
+      teardown(true);
+    }
     if (this.focusTrapCleanup) {
       this.focusTrapCleanup();
       this.focusTrapCleanup = null;
@@ -377,6 +383,11 @@ export class GradesChatModal {
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
         });
+        // If the modal was closed while waiting for microphone permission, release tracks immediately
+        if (!this.overlayEl) {
+          stream.getTracks().forEach((tr) => tr.stop());
+          return;
+        }
         const chunks: BlobPart[] = [];
         const preferredMime =
           typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
@@ -432,21 +443,43 @@ export class GradesChatModal {
           if (recorder.state === 'recording') recorder.stop();
         }, 60000);
 
+        let resourcesReleased = false;
+        const releaseRecordingResources = () => {
+          if (resourcesReleased) return;
+          resourcesReleased = true;
+          clearTimeout(maxTimer);
+          clearInterval(tickInterval);
+          if (meterRaf !== null) {
+            cancelAnimationFrame(meterRaf);
+            meterRaf = null;
+          }
+          try {
+            if (audioCtx && audioCtx.state !== 'closed') {
+              audioCtx.close().catch(() => {});
+            }
+          } catch (_) {}
+          this.isRecordingVoice = false;
+          this.mediaRecorder = null;
+          this.activeVoiceTeardown = null;
+          stream.getTracks().forEach((tr) => tr.stop());
+        };
+
+        this.activeVoiceTeardown = (cancel: boolean) => {
+          cancelVoiceRequested = cancel;
+          try {
+            if (recorder.state !== 'inactive') {
+              recorder.stop();
+            }
+          } catch (_) {}
+          releaseRecordingResources();
+        };
+
         recorder.ondataavailable = (ev) => {
           if (ev.data && ev.data.size > 0) chunks.push(ev.data);
         };
 
         recorder.onstop = async () => {
-          clearTimeout(maxTimer);
-          clearInterval(tickInterval);
-          if (meterRaf !== null) cancelAnimationFrame(meterRaf);
-          try {
-            if (audioCtx && audioCtx.state !== 'closed') await audioCtx.close();
-          } catch (_) {}
-
-          this.isRecordingVoice = false;
-          this.mediaRecorder = null;
-          stream.getTracks().forEach((tr) => tr.stop());
+          releaseRecordingResources();
           if (voiceRecBar) voiceRecBar.style.display = 'none';
           if (chatInputBar) chatInputBar.style.display = 'flex';
 
@@ -498,36 +531,39 @@ export class GradesChatModal {
               const AudioCtxCtor = window.AudioContext || (window as any).webkitAudioContext;
               if (AudioCtxCtor) {
                 const decCtx = new AudioCtxCtor();
-                const decoded = await decCtx.decodeAudioData(rawArrayBuf.slice(0));
-                const targetRate = 16000;
-                const ratio = decoded.sampleRate / targetRate;
-                const src = decoded.getChannelData(0);
-                const outLen = Math.max(1, Math.floor(src.length / ratio));
-                const wavBuf = new ArrayBuffer(44 + outLen * 2);
-                const view = new DataView(wavBuf);
-                const writeStr = (off: number, s: string) => {
-                  for (let k = 0; k < s.length; k++) view.setUint8(off + k, s.charCodeAt(k));
-                };
-                writeStr(0, 'RIFF');
-                view.setUint32(4, 36 + outLen * 2, true);
-                writeStr(8, 'WAVE');
-                writeStr(12, 'fmt ');
-                view.setUint32(16, 16, true);
-                view.setUint16(20, 1, true); // PCM
-                view.setUint16(22, 1, true); // mono
-                view.setUint32(24, targetRate, true);
-                view.setUint32(28, targetRate * 2, true);
-                view.setUint16(32, 2, true);
-                view.setUint16(34, 16, true);
-                writeStr(36, 'data');
-                view.setUint32(40, outLen * 2, true);
-                for (let j = 0; j < outLen; j++) {
-                  const sample = Math.max(-1, Math.min(1, src[Math.floor(j * ratio)] || 0));
-                  view.setInt16(44 + j * 2, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+                try {
+                  const decoded = await decCtx.decodeAudioData(rawArrayBuf.slice(0));
+                  const targetRate = 16000;
+                  const ratio = decoded.sampleRate / targetRate;
+                  const src = decoded.getChannelData(0);
+                  const outLen = Math.max(1, Math.floor(src.length / ratio));
+                  const wavBuf = new ArrayBuffer(44 + outLen * 2);
+                  const view = new DataView(wavBuf);
+                  const writeStr = (off: number, s: string) => {
+                    for (let k = 0; k < s.length; k++) view.setUint8(off + k, s.charCodeAt(k));
+                  };
+                  writeStr(0, 'RIFF');
+                  view.setUint32(4, 36 + outLen * 2, true);
+                  writeStr(8, 'WAVE');
+                  writeStr(12, 'fmt ');
+                  view.setUint32(16, 16, true);
+                  view.setUint16(20, 1, true); // PCM
+                  view.setUint16(22, 1, true); // mono
+                  view.setUint32(24, targetRate, true);
+                  view.setUint32(28, targetRate * 2, true);
+                  view.setUint16(32, 2, true);
+                  view.setUint16(34, 16, true);
+                  writeStr(36, 'data');
+                  view.setUint32(40, outLen * 2, true);
+                  for (let j = 0; j < outLen; j++) {
+                    const sample = Math.max(-1, Math.min(1, src[Math.floor(j * ratio)] || 0));
+                    view.setInt16(44 + j * 2, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+                  }
+                  sendBytes = new Uint8Array(wavBuf);
+                  sendMime = 'audio/wav';
+                } finally {
+                  if (decCtx.state !== 'closed') await decCtx.close().catch(() => {});
                 }
-                sendBytes = new Uint8Array(wavBuf);
-                sendMime = 'audio/wav';
-                if (decCtx.state !== 'closed') await decCtx.close();
               }
             } catch (_) {
               // Fallback to original cleanMime if WebAudio decoding is unavailable

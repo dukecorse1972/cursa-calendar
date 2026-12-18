@@ -30,6 +30,7 @@ import { parseAcademicDateString } from '../injected/utils/dateParsers';
 import { sanitizeLogLine, createRotatingFileLogSink } from '../main/fileLogger';
 import { FullEditorNavigation } from '../injected/ui/fullEditorNavigation';
 import { injectGradesStyles, GRADES_STYLES_ID } from '../injected/ui/grades/gradesStyles';
+import { GradesChatModal } from '../injected/ui/grades/gradesChatModal';
 import {
   saveTermSnapshotToArchive,
   flushPendingAutoBackup,
@@ -767,5 +768,27 @@ describe('27. Cursa v1.2 Improvements Verification Suite', () => {
     } finally {
       (globalThis as any).document = prevDoc;
     }
+  });
+
+  it('OPT-09a: GradesChatModal.close() stops active voice capture resources without erasing conversation history', () => {
+    const modal = GradesChatModal.getInstance() as any;
+    let teardownCalled = false;
+    let cancelledFlag = false;
+    modal.history = [{ role: 'user', text: 'Guía docente borrador' }];
+    modal.activeVoiceTeardown = (cancel: boolean) => {
+      teardownCalled = true;
+      cancelledFlag = cancel;
+    };
+    modal.overlayEl = { remove: () => {} };
+
+    modal.close();
+
+    assert.equal(teardownCalled, true);
+    assert.equal(cancelledFlag, true);
+    assert.equal(modal.activeVoiceTeardown, null);
+    assert.equal(modal.overlayEl, null);
+    // Conversation history is preserved (not wiped on close)
+    assert.equal(modal.history.length, 1);
+    assert.equal(modal.history[0].text, 'Guía docente borrador');
   });
 });
