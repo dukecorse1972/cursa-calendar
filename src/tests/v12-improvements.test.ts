@@ -1299,4 +1299,88 @@ describe('27. Cursa v1.2 Improvements Verification Suite', () => {
       (globalThis as any).window = prevWin;
     }
   });
+
+  it('OPT-13b: enhanceAcademicChips completes all DOM geometry reads before any DOM writes and re-enhances recycled chips', () => {
+    const prevDoc = (globalThis as any).document;
+    const prevLocal = (globalThis as any).localStorage;
+    const prevWin = (globalThis as any).window;
+    const store = new Map<string, string>();
+    const opsLog: string[] = [];
+
+    try {
+      (globalThis as any).localStorage = {
+        getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+        setItem: (k: string, v: string) => store.set(k, String(v)),
+        removeItem: (k: string) => store.delete(k),
+        clear: () => store.clear(),
+        key: (i: number) => Array.from(store.keys())[i] ?? null,
+        get length() { return store.size; }
+      };
+      (globalThis as any).window = { location: { pathname: '/calendar/u/0/r' } };
+
+      const makeChip = (id: string, titleText: string) => {
+        const attrs = new Map<string, string>([
+          ['data-eventid', id],
+          ['aria-label', `${titleText}, 10:00 a 11:00, Calendario: Exámenes`]
+        ]);
+        const classes = new Set<string>();
+        let container: any = null;
+        const titleSpan = { textContent: titleText };
+        const chip: any = {
+          innerText: titleText,
+          style: { display: '' },
+          classList: {
+            contains: (c: string) => classes.has(c),
+            add: (c: string) => { opsLog.push(`W:${id}:class`); classes.add(c); },
+            remove: (c: string) => { opsLog.push(`W:${id}:class`); classes.delete(c); }
+          },
+          getAttribute: (a: string) => attrs.get(a) ?? null,
+          hasAttribute: (a: string) => attrs.has(a),
+          setAttribute: (a: string, v: string) => { opsLog.push(`W:${id}:attr:${a}`); attrs.set(a, v); },
+          removeAttribute: (a: string) => { opsLog.push(`W:${id}:rmattr:${a}`); attrs.delete(a); },
+          getBoundingClientRect: () => { opsLog.push(`R:${id}:rect`); return { height: 80 }; },
+          querySelector: (sel: string) => {
+            if (sel.includes('.custom-academic-container')) return container;
+            if (sel.includes('.I0UMhf')) return titleSpan;
+            return null;
+          },
+          appendChild: (el: any) => { opsLog.push(`W:${id}:append`); container = el; return el; },
+          _updateRecycledTitle: (nextTitle: string) => {
+            titleSpan.textContent = nextTitle;
+            chip.innerText = nextTitle;
+            attrs.set('aria-label', `${nextTitle}, 10:00 a 11:00, Calendario: Exámenes`);
+          },
+          _getContainer: () => container
+        };
+        return chip;
+      };
+
+      const chip1 = makeChip('ev1', '[EXAMEN] Física - Parcial 1');
+      const chip2 = makeChip('ev2', '[ENTREGA] Cálculo - Práctica 2');
+
+      (globalThis as any).document = {
+        querySelector: () => null,
+        querySelectorAll: (sel: string) => (sel === '[data-eventchip]' ? [chip1, chip2] : []),
+        createElement: () => ({ className: '', style: {}, innerHTML: '' })
+      };
+
+      const adapter = GoogleCalendarAdapter.getInstance();
+      adapter.enhanceAcademicChips();
+
+      // Verify strict READ-before-WRITE separation: every R:* must appear before the first W:*
+      const firstWriteIdx = opsLog.findIndex((o) => o.startsWith('W:'));
+      const lastReadIdx = opsLog.map((o, i) => (o.startsWith('R:') ? i : -1)).reduce((a, b) => Math.max(a, b), -1);
+      assert.ok(firstWriteIdx > 0, 'Expected DOM writes');
+      assert.ok(lastReadIdx >= 0 && lastReadIdx < firstWriteIdx, `Expected all reads before first write, got ops=${JSON.stringify(opsLog)}`);
+
+      // Simulate Google Calendar recycling chip1 DOM node for a different event title
+      chip1._updateRecycledTitle('[EXAMEN] Física - Examen Final');
+      adapter.enhanceAcademicChips();
+      assert.ok(chip1._getContainer().innerHTML.includes('Examen Final'));
+    } finally {
+      (globalThis as any).document = prevDoc;
+      (globalThis as any).localStorage = prevLocal;
+      (globalThis as any).window = prevWin;
+    }
+  });
 });

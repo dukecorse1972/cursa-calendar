@@ -1542,20 +1542,40 @@ export class GoogleCalendarAdapter {
 
     let detectedClasses: string[] | null = null;
 
+    type ChipWriteOp =
+      | { kind: 'delete'; chip: HTMLElement }
+      | { kind: 'unenhance'; chip: HTMLElement; existing: Element }
+      | { kind: 'set-inactive'; chip: HTMLElement }
+      | { kind: 'sync-flags'; chip: HTMLElement; clearInactiveTerm: boolean; isCompleted: boolean; needsDimSync: boolean }
+      | {
+          kind: 'enhance';
+          chip: HTMLElement;
+          clearInactiveTerm: boolean;
+          isCompleted: boolean;
+          needsDimSync: boolean;
+          textHash: string;
+          existingContainer: HTMLElement | null;
+          cardBg: string;
+          isEntrega: boolean;
+          html: string;
+        };
+
+    const writeOps: ChipWriteOp[] = [];
+
+    // Phase 1 (Pure READ): read all text, attributes, and geometry before ANY DOM write to eliminate layout thrashing
     chips.forEach((chip) => {
       const rawAria = chip.getAttribute('aria-label') || '';
       const ariaHidden = chip.querySelector('.XuJrye')?.textContent || '';
       const allText = `${chip.innerText || ''} ${rawAria} ${ariaHidden}`;
       const chipEventId = (chip.getAttribute('data-eventid') || '').trim();
 
-      // Check if event is marked as deleted by eventId; purge immediately and skip
+      // Check if event is marked as deleted by eventId; queue immediate purge and skip
       if (
         deletedIdsArr.length > 0 &&
         chipEventId &&
         deletedIdsArr.some((delId) => chipEventId.includes(delId))
       ) {
-        chip.style.display = 'none';
-        chip.remove();
+        writeOps.push({ kind: 'delete', chip });
         return;
       }
 
@@ -1563,13 +1583,7 @@ export class GoogleCalendarAdapter {
       if (!isAcademic) {
         const existing = chip.querySelector('.custom-academic-container');
         if (existing) {
-          existing.remove();
-          chip.removeAttribute('data-gcal-enhanced');
-          const stdContent = chip.querySelector<HTMLElement>('.Jcb6qd');
-          if (stdContent) {
-            stdContent.style.visibility = '';
-            stdContent.style.opacity = '';
-          }
+          writeOps.push({ kind: 'unenhance', chip, existing });
         }
         return;
       }
@@ -1669,6 +1683,8 @@ export class GoogleCalendarAdapter {
       }
 
       // Filter academic chips by active period when user has configured term subjects
+      const hasInactiveAttr = chip.hasAttribute('data-gcal-inactive-term');
+      let clearInactiveTerm = false;
       if (passCtx.hasExplicitTerms) {
         const activeConfigured = passCtx.configured;
         const matchesActiveSubject = this.matchesConfiguredSubject(subject, activeConfigured, passCtx.configuredNorm);
@@ -1677,9 +1693,7 @@ export class GoogleCalendarAdapter {
         );
 
         if (explicitlyCreatedInActiveTerm || matchesActiveSubject) {
-          if (chip.hasAttribute('data-gcal-inactive-term')) {
-            chip.removeAttribute('data-gcal-inactive-term');
-          }
+          clearInactiveTerm = hasInactiveAttr;
         } else {
           const belongsToOtherTermByKey = Boolean(
             activeTermKey && cachedTermKey && cachedTermKey !== activeTermKey
@@ -1690,15 +1704,15 @@ export class GoogleCalendarAdapter {
 
           if (belongsToOtherTermByKey || belongsToOtherTermBySubj) {
             if (chip.getAttribute('data-gcal-inactive-term') !== 'true') {
-              chip.setAttribute('data-gcal-inactive-term', 'true');
+              writeOps.push({ kind: 'set-inactive', chip });
             }
             return;
-          } else if (chip.hasAttribute('data-gcal-inactive-term')) {
-            chip.removeAttribute('data-gcal-inactive-term');
+          } else {
+            clearInactiveTerm = hasInactiveAttr;
           }
         }
-      } else if (chip.hasAttribute('data-gcal-inactive-term')) {
-        chip.removeAttribute('data-gcal-inactive-term');
+      } else {
+        clearInactiveTerm = hasInactiveAttr;
       }
 
       const finalDesc = cachedDesc || (locStr && !/sin ubicaci/i.test(locStr) ? locStr : '');
@@ -1734,49 +1748,23 @@ export class GoogleCalendarAdapter {
         academicMeta[cleanKey]?.completed
       );
 
-      if (isCompleted) {
-        if (!chip.classList.contains('gcal-chip-dimmed')) {
-          chip.classList.add('gcal-chip-dimmed');
-        }
-      } else if (chip.classList.contains('gcal-chip-dimmed')) {
-        chip.classList.remove('gcal-chip-dimmed');
-      }
+      const currentlyDimmed = chip.classList.contains('gcal-chip-dimmed');
+      const needsDimSync = isCompleted !== currentlyDimmed;
 
       const textHash = `v7_${type}_${subject}_${subjectColor}_${isCompleted ? 'dimmed' : 'active'}_${allText.slice(0, 160)}`;
-      if (chip.getAttribute('data-gcal-enhanced') === textHash && chip.querySelector('.custom-academic-container')) {
+      const existingContainer = chip.querySelector<HTMLElement>('.custom-academic-container');
+      if (chip.getAttribute('data-gcal-enhanced') === textHash && existingContainer) {
+        if (clearInactiveTerm || needsDimSync) {
+          writeOps.push({ kind: 'sync-flags', chip, clearInactiveTerm, isCompleted, needsDimSync });
+        }
         return;
       }
-      chip.setAttribute('data-gcal-enhanced', textHash);
 
-      const stdContent = chip.querySelector<HTMLElement>('.Jcb6qd');
-      if (stdContent) {
-        stdContent.style.setProperty('display', 'none', 'important');
-        stdContent.style.visibility = 'hidden';
-        stdContent.style.opacity = '0';
-      }
-      const ariaContent = chip.querySelector<HTMLElement>('.XuJrye');
-      if (ariaContent) {
-        ariaContent.style.setProperty('display', 'none', 'important');
-        ariaContent.style.visibility = 'hidden';
-        ariaContent.style.opacity = '0';
-      }
-
-      let container = chip.querySelector<HTMLElement>('.custom-academic-container');
-      if (!container) {
-        container = document.createElement('div');
-        container.className = 'custom-academic-container';
-        chip.appendChild(container);
-      }
-      container.style.backgroundColor = cardBg;
-      container.style.boxShadow = isEntrega ? '0 1px 4px rgba(0, 0, 0, 0.2)' : '0 1px 4px rgba(0, 0, 0, 0.3)';
-
-      const rect = chip.getBoundingClientRect();
+      const rect = typeof chip.getBoundingClientRect === 'function' ? chip.getBoundingClientRect() : { height: 100 };
       const chipHeight = rect.height || 100;
       const isCompact = chipHeight < 68;
 
-      safeSetInnerHTML(
-        container,
-        `
+      const html = `
         <div style="width: 100%; height: 100%; box-sizing: border-box; padding: ${isCompact ? '4px 6px' : '6px 8px'}; display: flex; flex-direction: column; gap: 3px; font-family: 'Google Sans', Roboto, -apple-system, sans-serif; color: ${textColor}; ${isEntrega ? `border: 2px solid ${accentBorderColor}; border-left: 5.5px solid ${accentBorderColor};` : `border-left: 4.5px solid ${accentBorderColor};`} border-radius: inherit;">
           
           <!-- 1: Tipo Badge -->
@@ -1814,9 +1802,75 @@ export class GoogleCalendarAdapter {
           ` : ''}
 
         </div>
-      `
-      );
+      `;
+
+      writeOps.push({
+        kind: 'enhance',
+        chip,
+        clearInactiveTerm,
+        isCompleted,
+        needsDimSync,
+        textHash,
+        existingContainer,
+        cardBg,
+        isEntrega,
+        html
+      });
     });
+
+    // Phase 2 (Pure WRITE): apply all queued DOM mutations in a single batch with zero interleaved layout reads
+    for (const op of writeOps) {
+      if (op.kind === 'delete') {
+        op.chip.style.display = 'none';
+        op.chip.remove();
+      } else if (op.kind === 'unenhance') {
+        op.existing.remove();
+        op.chip.removeAttribute('data-gcal-enhanced');
+        const stdContent = op.chip.querySelector<HTMLElement>('.Jcb6qd');
+        if (stdContent) {
+          stdContent.style.visibility = '';
+          stdContent.style.opacity = '';
+        }
+      } else if (op.kind === 'set-inactive') {
+        op.chip.setAttribute('data-gcal-inactive-term', 'true');
+      } else if (op.kind === 'sync-flags') {
+        if (op.clearInactiveTerm) op.chip.removeAttribute('data-gcal-inactive-term');
+        if (op.needsDimSync) {
+          if (op.isCompleted) op.chip.classList.add('gcal-chip-dimmed');
+          else op.chip.classList.remove('gcal-chip-dimmed');
+        }
+      } else {
+        if (op.clearInactiveTerm) op.chip.removeAttribute('data-gcal-inactive-term');
+        if (op.needsDimSync) {
+          if (op.isCompleted) op.chip.classList.add('gcal-chip-dimmed');
+          else op.chip.classList.remove('gcal-chip-dimmed');
+        }
+        op.chip.setAttribute('data-gcal-enhanced', op.textHash);
+
+        const stdContent = op.chip.querySelector<HTMLElement>('.Jcb6qd');
+        if (stdContent) {
+          stdContent.style.setProperty('display', 'none', 'important');
+          stdContent.style.visibility = 'hidden';
+          stdContent.style.opacity = '0';
+        }
+        const ariaContent = op.chip.querySelector<HTMLElement>('.XuJrye');
+        if (ariaContent) {
+          ariaContent.style.setProperty('display', 'none', 'important');
+          ariaContent.style.visibility = 'hidden';
+          ariaContent.style.opacity = '0';
+        }
+
+        let container = op.existingContainer;
+        if (!container) {
+          container = document.createElement('div');
+          container.className = 'custom-academic-container';
+          op.chip.appendChild(container);
+        }
+        container.style.backgroundColor = op.cardBg;
+        container.style.boxShadow = op.isEntrega ? '0 1px 4px rgba(0, 0, 0, 0.2)' : '0 1px 4px rgba(0, 0, 0, 0.3)';
+        safeSetInnerHTML(container, op.html);
+      }
+    }
   }
 
   private setupSelectionGuard(): void {
