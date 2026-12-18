@@ -673,15 +673,26 @@ function setupBackgroundEventCreation(customSession: Session): void {
   });
 
   // ===== 083: Integrated Coolors.co Palette Picker Window =====
+  let activeCoolorsPickerWin: BrowserWindow | null = null;
+  let activeCoolorsPickerPromise: Promise<{ installed: boolean; name?: string; colors?: string[] }> | null = null;
+
   ipcMain.handle('open-coolors-picker', async (event) => {
     if (!isAuthorizedIpcSender(event)) {
       return { installed: false, error: 'Unauthorized IPC sender' };
     }
-    return new Promise<{ installed: boolean; name?: string; colors?: string[] }>((resolve) => {
+    if (activeCoolorsPickerWin && !activeCoolorsPickerWin.isDestroyed() && activeCoolorsPickerPromise) {
+      if (activeCoolorsPickerWin.isMinimized()) activeCoolorsPickerWin.restore();
+      activeCoolorsPickerWin.focus();
+      return activeCoolorsPickerPromise;
+    }
+
+    const pickerPromise = new Promise<{ installed: boolean; name?: string; colors?: string[] }>((resolve) => {
       let settled = false;
       const finish = (res: { installed: boolean; name?: string; colors?: string[] }) => {
         if (settled) return;
         settled = true;
+        activeCoolorsPickerWin = null;
+        activeCoolorsPickerPromise = null;
         resolve(res);
       };
 
@@ -712,6 +723,7 @@ function setupBackgroundEventCreation(customSession: Session): void {
           sandbox: true
         }
       });
+      activeCoolorsPickerWin = pickerWin;
 
       const injectDock = () => {
         if (pickerWin.isDestroyed()) return;
@@ -1058,11 +1070,12 @@ function setupBackgroundEventCreation(customSession: Session): void {
 
       pickerWin.webContents.on('did-finish-load', injectDock);
       pickerWin.webContents.on('did-navigate', injectDock);
-      pickerWin.webContents.on('did-navigate-in-page', injectDock);
       pickerWin.on('closed', () => finish({ installed: false }));
 
       pickerWin.loadURL('https://coolors.co/generate').catch(() => finish({ installed: false }));
     });
+    activeCoolorsPickerPromise = pickerPromise;
+    return pickerPromise;
   });
 }
 
