@@ -52,6 +52,8 @@ export class AcademicPanel {
   private observer: MutationObserver | null = null;
   private removeEventListeners: (() => void) | null = null;
   private initialized: boolean = false;
+  private onboardingTimer: ReturnType<typeof setTimeout> | null = null;
+  private observerDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   private lastNavTime = 0;
 
   public static getInstance(): AcademicPanel {
@@ -127,7 +129,8 @@ export class AcademicPanel {
     const hasCompleted = getIsolatedItem('gcal_academic_onboarding_completed') === 'true';
     const hasSubjects = Boolean(getIsolatedItem('gcal_academic_subjects'));
     if (!hasCompleted && !hasSubjects) {
-      setTimeout(() => {
+      this.onboardingTimer = setTimeout(() => {
+        this.onboardingTimer = null;
         OnboardingModal.getInstance().open();
       }, 700);
     }
@@ -542,11 +545,10 @@ export class AcademicPanel {
 
     const startObserving = () => {
       if (!document.body || this.observer) return;
-      let debounceTimer: any = null;
       this.observer = new MutationObserver(() => {
-        if (debounceTimer) return;
-        debounceTimer = setTimeout(() => {
-          debounceTimer = null;
+        if (this.observerDebounceTimer) return;
+        this.observerDebounceTimer = setTimeout(() => {
+          this.observerDebounceTimer = null;
           this.mountInTopHeader();
           this.injectSettingsMenuItemIfMenuOpen();
         }, 120);
@@ -899,6 +901,14 @@ export class AcademicPanel {
   }
 
   public destroy(): void {
+    if (this.onboardingTimer) {
+      clearTimeout(this.onboardingTimer);
+      this.onboardingTimer = null;
+    }
+    if (this.observerDebounceTimer) {
+      clearTimeout(this.observerDebounceTimer);
+      this.observerDebounceTimer = null;
+    }
     if (this.unsubscribeState) {
       this.unsubscribeState();
       this.unsubscribeState = null;
@@ -915,6 +925,11 @@ export class AcademicPanel {
       this.headerTabsContainer.parentNode.removeChild(this.headerTabsContainer);
       this.headerTabsContainer = null;
     }
+    if (typeof document !== 'undefined') {
+      document.getElementById('gcal-custom-fluid-tab-styles')?.remove();
+      document.getElementById('gcal-appearance-menuitem')?.remove();
+    }
+    this.initialized = false;
     const legacyBtn = document.getElementById('gcal-academic-settings-btn');
     if (legacyBtn && legacyBtn.parentNode) {
       legacyBtn.parentNode.removeChild(legacyBtn);

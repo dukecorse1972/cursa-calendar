@@ -33,6 +33,7 @@ import { injectGradesStyles, GRADES_STYLES_ID } from '../injected/ui/grades/grad
 import { GradesChatModal } from '../injected/ui/grades/gradesChatModal';
 import { OnboardingModal } from '../injected/ui/onboardingModal';
 import { CalendarPickerMode } from '../injected/ui/grades/calendarPickerMode';
+import { setupFocusTrap } from '../injected/utils/dom';
 import {
   saveTermSnapshotToArchive,
   flushPendingAutoBackup,
@@ -878,6 +879,34 @@ describe('27. Cursa v1.2 Improvements Verification Suite', () => {
     } finally {
       (globalThis as any).localStorage = prevLocal;
       (globalThis as any).window = prevWin;
+    }
+  });
+
+  it('OPT-09d: setupFocusTrap cancels its pending focus timeout on cleanup', () => {
+    const prevDoc = (globalThis as any).document;
+    const prevSetTimeout = globalThis.setTimeout;
+    const prevClearTimeout = globalThis.clearTimeout;
+    let clearedId: any = null;
+
+    try {
+      (globalThis as any).document = { activeElement: null };
+      (globalThis as any).setTimeout = () => 9876 as any;
+      (globalThis as any).clearTimeout = (id: any) => { clearedId = id; };
+
+      const fakeContainer = {
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        querySelectorAll: () => [],
+        contains: () => false
+      } as any;
+
+      const cleanup = setupFocusTrap(fakeContainer);
+      cleanup();
+      assert.equal(clearedId, 9876);
+    } finally {
+      (globalThis as any).document = prevDoc;
+      globalThis.setTimeout = prevSetTimeout;
+      globalThis.clearTimeout = prevClearTimeout;
     }
   });
 });

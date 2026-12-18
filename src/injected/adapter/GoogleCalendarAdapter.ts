@@ -20,6 +20,7 @@ export class GoogleCalendarAdapter {
   private isSyncing: boolean = false;
   private initialSyncDone: boolean = false;
   private chipPollInterval: any = null;
+  private observerDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   private deletedEventIds: Set<string> = new Set();
   private deletedEventRecords: Map<string, DeletedEventRecord> = new Map();
   private selectionListener: (() => void) | null = null;
@@ -1186,12 +1187,11 @@ export class GoogleCalendarAdapter {
   private setupObserver(): void {
     if (this.observer) return;
 
-    let debounceTimer: any = null;
     this.observer = new MutationObserver(() => {
       if (this.isSyncing) return;
-      if (debounceTimer) return;
-      debounceTimer = setTimeout(() => {
-        debounceTimer = null;
+      if (this.observerDebounceTimer) return;
+      this.observerDebounceTimer = setTimeout(() => {
+        this.observerDebounceTimer = null;
         this.tagCalendarRows();
         this.enhanceAcademicChips();
         if (!this.initialSyncDone) {
@@ -1755,9 +1755,18 @@ export class GoogleCalendarAdapter {
       clearInterval(this.chipPollInterval);
       this.chipPollInterval = null;
     }
+    if (this.observerDebounceTimer) {
+      clearTimeout(this.observerDebounceTimer);
+      this.observerDebounceTimer = null;
+    }
     if (this.observer) {
       this.observer.disconnect();
       this.observer = null;
+    }
+    if (typeof document !== 'undefined') {
+      document.getElementById('gcal-custom-clean-layout')?.remove();
+      document.getElementById('gcal-deleted-events-style')?.remove();
+      document.getElementById('cursa-cal-diag-banner')?.remove();
     }
     GoogleCalendarAdapter.instance = null;
   }

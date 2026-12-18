@@ -1855,6 +1855,9 @@ export class AcademicDetailModal {
 
   public destroy(): void {
     this.close();
+    if (typeof document !== 'undefined') {
+      document.getElementById('gcal-detail-modal-anim-styles')?.remove();
+    }
     AcademicDetailModal.instance = null;
   }
 }

@@ -660,6 +660,10 @@ export class GradesModule {
       this.overlayEl.parentNode.removeChild(this.overlayEl);
       this.overlayEl = null;
     }
+    if (typeof document !== 'undefined') {
+      document.getElementById('cursa-grades-module-styles')?.remove();
+      document.getElementById('cursa-grades-v2-styles')?.remove();
+    }
     GradesModule.instance = null;
   }
 }

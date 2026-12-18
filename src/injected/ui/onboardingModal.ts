@@ -224,6 +224,9 @@ export class OnboardingModal {
 
   public destroy(): void {
     this.cleanupOverlayAndListeners();
+    if (typeof document !== 'undefined') {
+      document.getElementById('gcal-onboarding-bento-styles')?.remove();
+    }
     OnboardingModal.instance = null;
   }
 

@@ -361,6 +361,9 @@ export class ThemeManager {
       this.mediaListener = null;
     }
     this.listeners.clear();
+    if (typeof document !== 'undefined') {
+      document.getElementById('cursa-sepia-gcal-styles')?.remove();
+    }
     ThemeManager.instance = null;
   }
 }
