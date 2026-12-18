@@ -66,6 +66,28 @@ export class GradesSimulatorView {
     return GradesSimulatorView.instance;
   }
 
+  public static destroyIfInstantiated(): void {
+    if (GradesSimulatorView.instance) {
+      GradesSimulatorView.instance.destroy();
+    }
+  }
+
+  public destroy(): void {
+    if (this.themeUnsubscribe) {
+      this.themeUnsubscribe();
+      this.themeUnsubscribe = null;
+    }
+    if (this.undoKeydownHandler && typeof window !== 'undefined') {
+      window.removeEventListener('keydown', this.undoKeydownHandler);
+      this.undoKeydownHandler = null;
+    }
+    this.containerEl = null;
+    this.currentConfig = null;
+    this.undoStacks.clear();
+    this.redoStacks.clear();
+    GradesSimulatorView.instance = null;
+  }
+
   private constructor() {}
 
   public mount(parent: HTMLElement): void {

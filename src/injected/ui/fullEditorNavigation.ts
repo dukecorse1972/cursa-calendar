@@ -27,6 +27,7 @@ export class FullEditorNavigation {
   private fallbackCloseBtn: HTMLElement | null = null;
   private keydownHandler: ((e: KeyboardEvent) => void) | null = null;
   private clickCaptureHandler: ((e: MouseEvent) => void) | null = null;
+  private routeChangeHandler: (() => void) | null = null;
   private checkInterval: NodeJS.Timeout | null = null;
   private isObserving = false;
 
@@ -44,8 +45,9 @@ export class FullEditorNavigation {
 
     if (!this.isObserving && typeof window !== 'undefined') {
       this.isObserving = true;
-      window.addEventListener('popstate', () => this.update());
-      window.addEventListener('hashchange', () => this.update());
+      this.routeChangeHandler = () => this.update();
+      window.addEventListener('popstate', this.routeChangeHandler);
+      window.addEventListener('hashchange', this.routeChangeHandler);
 
       // Global capture click listener for all close / discard triggers in full editor
       this.clickCaptureHandler = (e: MouseEvent) => {
@@ -288,6 +290,11 @@ export class FullEditorNavigation {
     if (this.clickCaptureHandler && typeof window !== 'undefined') {
       window.removeEventListener('click', this.clickCaptureHandler, true);
       this.clickCaptureHandler = null;
+    }
+    if (this.routeChangeHandler && typeof window !== 'undefined') {
+      window.removeEventListener('popstate', this.routeChangeHandler);
+      window.removeEventListener('hashchange', this.routeChangeHandler);
+      this.routeChangeHandler = null;
     }
     this.isObserving = false;
     FullEditorNavigation.instance = null;

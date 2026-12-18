@@ -791,4 +791,42 @@ describe('27. Cursa v1.2 Improvements Verification Suite', () => {
     assert.equal(modal.history.length, 1);
     assert.equal(modal.history[0].text, 'Guía docente borrador');
   });
+
+  it('OPT-09b: FullEditorNavigation.destroy() removes popstate and hashchange listeners cleanly across cycles', () => {
+    const prevDoc = (globalThis as any).document;
+    const prevWin = (globalThis as any).window;
+    const added = new Map<string, Set<any>>();
+
+    try {
+      (globalThis as any).document = {
+        hidden: false,
+        body: { appendChild: () => {} },
+        getElementById: () => null,
+        querySelector: () => null
+      };
+      (globalThis as any).window = {
+        location: { pathname: '/calendar/u/0/r', href: 'https://calendar.google.com/calendar/u/0/r' },
+        addEventListener: (ev: string, fn: any) => {
+          if (!added.has(ev)) added.set(ev, new Set());
+          added.get(ev)!.add(fn);
+        },
+        removeEventListener: (ev: string, fn: any) => {
+          added.get(ev)?.delete(fn);
+        }
+      };
+
+      for (let i = 0; i < 4; i++) {
+        const nav = FullEditorNavigation.getInstance();
+        nav.init();
+        assert.equal(added.get('popstate')?.size, 1);
+        assert.equal(added.get('hashchange')?.size, 1);
+        nav.destroy();
+        assert.equal(added.get('popstate')?.size, 0);
+        assert.equal(added.get('hashchange')?.size, 0);
+      }
+    } finally {
+      (globalThis as any).document = prevDoc;
+      (globalThis as any).window = prevWin;
+    }
+  });
 });

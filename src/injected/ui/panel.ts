@@ -51,6 +51,7 @@ export class AcademicPanel {
   private unsubscribeState: (() => void) | null = null;
   private observer: MutationObserver | null = null;
   private removeEventListeners: (() => void) | null = null;
+  private initialized: boolean = false;
   private lastNavTime = 0;
 
   public static getInstance(): AcademicPanel {
@@ -63,6 +64,11 @@ export class AcademicPanel {
   private constructor() {}
 
   public init(): void {
+    if (this.initialized) {
+      this.mountInTopHeader();
+      return;
+    }
+    this.initialized = true;
     // 1. Inject fluid tab styles
     this.injectFluidTabStyles();
 

@@ -647,6 +647,7 @@ export class GradesModule {
   public destroy(): void {
     this.closeDropdownMenu();
     this.showCalendarView();
+    GradesSimulatorView.destroyIfInstantiated();
     this.cleanupListenersOnly();
     if (this.overlayEl && this.overlayEl.parentNode) {
       this.overlayEl.parentNode.removeChild(this.overlayEl);
