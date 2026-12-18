@@ -1154,4 +1154,50 @@ describe('27. Cursa v1.2 Improvements Verification Suite', () => {
     assert.ok(script.includes('.XXcuqd'));
     assert.ok(script.includes('document.querySelectorAll'));
   });
+
+  it('OPT-15a: injectCleanLayoutStyles and applyDeletedEventsCss skip rewriting identical CSS content', () => {
+    const prevDoc = (globalThis as any).document;
+    const elements = new Map<string, any>();
+    let writesClean = 0;
+    let writesDeleted = 0;
+
+    try {
+      (globalThis as any).document = {
+        head: {
+          appendChild: (el: any) => { elements.set(el.id, el); }
+        },
+        getElementById: (id: string) => elements.get(id) || null,
+        createElement: () => {
+          let _text = '';
+          const obj: any = {
+            id: '',
+            get textContent() { return _text; },
+            set textContent(v: string) {
+              if (obj.id === 'gcal-custom-clean-layout') writesClean++;
+              if (obj.id === 'gcal-deleted-events-style') writesDeleted++;
+              _text = v;
+            }
+          };
+          return obj;
+        }
+      };
+
+      const adapter = GoogleCalendarAdapter.getInstance() as any;
+      adapter.injectCleanLayoutStyles();
+      adapter.injectCleanLayoutStyles();
+      assert.equal(writesClean, 1);
+
+      adapter.deletedEventIds.clear();
+      adapter.deletedEventIds.add('ev_opt15a_1');
+      adapter.applyDeletedEventsCss();
+      adapter.applyDeletedEventsCss();
+      assert.equal(writesDeleted, 1);
+
+      adapter.deletedEventIds.add('ev_opt15a_2');
+      adapter.applyDeletedEventsCss();
+      assert.equal(writesDeleted, 2);
+    } finally {
+      (globalThis as any).document = prevDoc;
+    }
+  });
 });

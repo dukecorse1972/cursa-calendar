@@ -178,7 +178,7 @@ export class GoogleCalendarAdapter {
     const hideBirthdays = this.shouldHideBirthdays();
     const showOther = this.shouldShowOtherCalendars();
 
-    style.textContent = `
+    const css = `
         /* 1. Removal of Cumpleaños (when enabled, default: true) */
         ${hideBirthdays ? `
         [data-property*="birthday" i],
@@ -386,6 +386,9 @@ export class GoogleCalendarAdapter {
           color: inherit !important;
         }
       `;
+    if (style.textContent !== css) {
+      style.textContent = css;
+    }
   }
 
   private normalizeSubjectText(text: string): string {
@@ -1088,7 +1091,9 @@ export class GoogleCalendarAdapter {
     }
 
     if (this.deletedEventIds.size === 0) {
-      style.textContent = '';
+      if (style.textContent !== '') {
+        style.textContent = '';
+      }
       return;
     }
 
@@ -1102,7 +1107,7 @@ export class GoogleCalendarAdapter {
     });
 
     if (selectors.length > 0) {
-      style.textContent = `
+      const css = `
         ${selectors.join(',\n')} {
           display: none !important;
           visibility: hidden !important;
@@ -1114,6 +1119,9 @@ export class GoogleCalendarAdapter {
           opacity: 0 !important;
         }
       `;
+      if (style.textContent !== css) {
+        style.textContent = css;
+      }
     }
   }
 
