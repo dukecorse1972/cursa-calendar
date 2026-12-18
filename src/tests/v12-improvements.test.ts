@@ -29,7 +29,7 @@ import {
   getAutoBackupStats,
   getAccountBackupsDir
 } from '../main/secureStorage';
-import { buildUnifiedEditEventScript, buildDeleteEventWindowScript } from '../main/gcalAutomation';
+import { buildUnifiedEditEventScript, buildDeleteEventWindowScript, buildCheckCalendarExistsScript } from '../main/gcalAutomation';
 import { GoogleCalendarAdapter } from '../injected/adapter/GoogleCalendarAdapter';
 import { pushSubjectGradesVersion, getSubjectGradesHistory, saveSubjectGrades, getSubjectGrades, deleteSubjectGrades } from '../injected/services/gradesStorage';
 import { getIsolatedItem, setIsolatedItem, removeIsolatedItem } from '../injected/utils/storage';
@@ -1145,5 +1145,13 @@ describe('27. Cursa v1.2 Improvements Verification Suite', () => {
       (globalThis as any).document = prevDoc;
       (globalThis as any).window = prevWin;
     }
+  });
+
+  it('OPT-12c: buildCheckCalendarExistsScript scopes search to .XXcuqd sidebar rows when present with safe fallback', () => {
+    const script = buildCheckCalendarExistsScript('Exámenes');
+    // Must be syntactically valid JS
+    new Function(script);
+    assert.ok(script.includes('.XXcuqd'));
+    assert.ok(script.includes('document.querySelectorAll'));
   });
 });
