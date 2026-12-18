@@ -25,7 +25,7 @@ import {
 import { buildUnifiedEditEventScript, buildDeleteEventWindowScript } from '../main/gcalAutomation';
 import { GoogleCalendarAdapter } from '../injected/adapter/GoogleCalendarAdapter';
 import { pushSubjectGradesVersion, getSubjectGradesHistory } from '../injected/services/gradesStorage';
-import { getIsolatedItem, setIsolatedItem } from '../injected/utils/storage';
+import { getIsolatedItem, setIsolatedItem, removeIsolatedItem } from '../injected/utils/storage';
 import { parseAcademicDateString } from '../injected/utils/dateParsers';
 import { sanitizeLogLine, createRotatingFileLogSink } from '../main/fileLogger';
 import { FullEditorNavigation } from '../injected/ui/fullEditorNavigation';
@@ -622,6 +622,96 @@ describe('27. Cursa v1.2 Improvements Verification Suite', () => {
       (globalThis as any).window = prevWin;
       globalThis.setInterval = prevSetInterval;
       globalThis.clearInterval = prevClearInterval;
+    }
+  });
+
+  it('OPT-02a: storage eliminates redundant DOM queries/writes while preserving strict multi-account isolation on same slot', () => {
+    const localMap = new Map<string, string>();
+    const sessionMap = new Map<string, string>();
+    const prevLocal = (globalThis as any).localStorage;
+    const prevSession = (globalThis as any).sessionStorage;
+    const prevDoc = (globalThis as any).document;
+    const prevWin = (globalThis as any).window;
+
+    let currentEmail: string | null = null;
+    let currentPath = '/calendar/u/0/r';
+    let qsCalls = 0;
+    let sessionWrites = 0;
+    let localWrites = 0;
+
+    try {
+      (globalThis as any).localStorage = {
+        getItem: (k: string) => (localMap.has(k) ? localMap.get(k)! : null),
+        setItem: (k: string, v: string) => { localWrites++; localMap.set(k, String(v)); },
+        removeItem: (k: string) => localMap.delete(k),
+        clear: () => localMap.clear(),
+        key: (i: number) => Array.from(localMap.keys())[i] ?? null,
+        get length() { return localMap.size; }
+      };
+      (globalThis as any).sessionStorage = {
+        getItem: (k: string) => (sessionMap.has(k) ? sessionMap.get(k)! : null),
+        setItem: (k: string, v: string) => { sessionWrites++; sessionMap.set(k, String(v)); },
+        removeItem: (k: string) => sessionMap.delete(k),
+        clear: () => sessionMap.clear(),
+        key: (i: number) => Array.from(sessionMap.keys())[i] ?? null,
+        get length() { return sessionMap.size; }
+      };
+      (globalThis as any).document = {
+        querySelector: () => {
+          qsCalls++;
+          if (!currentEmail) return null;
+          return { getAttribute: (attr: string) => (attr === 'data-email' ? currentEmail : null) };
+        }
+      };
+      (globalThis as any).window = {
+        location: { get pathname() { return currentPath; } }
+      };
+
+      // 1. Late email resolution: starts as u0, then resolves to alice@uni.test
+      setIsolatedItem('gcal_test_key', 'u0_val');
+      assert.equal(localWrites, 1);
+      assert.equal(getIsolatedItem('gcal_test_key'), 'u0_val');
+
+      // 2. Identity resolves to alice@uni.test on /u/0/ -> exactly 1 querySelector per get/remove, 1 sessionStorage write total
+      currentEmail = 'alice@uni.test';
+      qsCalls = 0;
+      sessionWrites = 0;
+      setIsolatedItem('gcal_test_key', 'alice_val');
+      assert.equal(qsCalls, 1);
+      assert.equal(sessionWrites, 1);
+
+      qsCalls = 0;
+      assert.equal(getIsolatedItem('gcal_test_key'), 'alice_val');
+      assert.equal(qsCalls, 1);
+      assert.equal(sessionWrites, 1); // no redundant sessionStorage write
+
+      // 3. Identity changes to bob@uni.test ON THE SAME SLOT (/u/0/) -> immediately isolated
+      currentEmail = 'bob@uni.test';
+      assert.equal(getIsolatedItem('gcal_test_key'), null);
+      setIsolatedItem('gcal_test_key', 'bob_val');
+      assert.equal(getIsolatedItem('gcal_test_key'), 'bob_val');
+
+      // 4. Switch back to alice@uni.test -> alice's data intact
+      currentEmail = 'alice@uni.test';
+      assert.equal(getIsolatedItem('gcal_test_key'), 'alice_val');
+
+      // 5. removeIsolatedItem executes exactly 1 querySelector
+      qsCalls = 0;
+      removeIsolatedItem('gcal_test_key');
+      assert.equal(qsCalls, 1);
+      assert.equal(getIsolatedItem('gcal_test_key'), null);
+
+      // 6. No user detected -> setIsolatedItem writes only once (no duplicate mirror write)
+      currentEmail = null;
+      currentPath = '/other';
+      localWrites = 0;
+      setIsolatedItem('gcal_plain_key', 'plain');
+      assert.equal(localWrites, 1);
+    } finally {
+      (globalThis as any).localStorage = prevLocal;
+      (globalThis as any).sessionStorage = prevSession;
+      (globalThis as any).document = prevDoc;
+      (globalThis as any).window = prevWin;
     }
   });
 });

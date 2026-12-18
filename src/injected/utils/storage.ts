@@ -58,7 +58,10 @@ function cacheSessionUserIdentifier(emailId: string): void {
   try {
     const pathMatch = window.location.pathname.match(/\/calendar\/u\/(\d+)\//);
     const slot = pathMatch ? `u${pathMatch[1]}` : 'u0';
-    sessionStorage.setItem(`cursa_account_map_${slot}`, emailId);
+    const mapKey = `cursa_account_map_${slot}`;
+    if (sessionStorage.getItem(mapKey) !== emailId) {
+      sessionStorage.setItem(mapKey, emailId);
+    }
   } catch (_) {}
 }
 
@@ -102,7 +105,7 @@ export function getIsolatedItem(baseKey: string, customUserId?: string | null): 
   if (typeof localStorage === 'undefined') return null;
   try {
     const userId = customUserId !== undefined ? (customUserId || '') : getActiveUserIdentifier();
-    const isolatedKey = getIsolatedKey(baseKey, customUserId);
+    const isolatedKey = getIsolatedKey(baseKey, userId);
     const isolatedVal = localStorage.getItem(isolatedKey);
     if (isolatedVal !== null) return isolatedVal;
 
@@ -137,10 +140,6 @@ export function setIsolatedItem(baseKey: string, value: string, customUserId?: s
   try {
     const isolatedKey = getIsolatedKey(baseKey, customUserId);
     localStorage.setItem(isolatedKey, value);
-    // Also mirror to baseKey for backwards compatibility if no user detected
-    if (isolatedKey === baseKey) {
-      localStorage.setItem(baseKey, value);
-    }
   } catch (_) {}
 }
 
@@ -148,7 +147,7 @@ export function removeIsolatedItem(baseKey: string, customUserId?: string | null
   if (typeof localStorage === 'undefined') return;
   try {
     const userId = customUserId !== undefined ? (customUserId || '') : getActiveUserIdentifier();
-    const isolatedKey = getIsolatedKey(baseKey, customUserId);
+    const isolatedKey = getIsolatedKey(baseKey, userId);
     localStorage.removeItem(isolatedKey);
     const legacyOwner = localStorage.getItem(LEGACY_OWNER_KEY);
     if (isolatedKey !== baseKey && (!legacyOwner || legacyOwner === userId)) {
