@@ -460,7 +460,7 @@ export class GoogleCalendarAdapter {
     return /ex[aá]men|exam|entrega|entegra|control|parcial|quiz|deadline|assignment|due|klausur|pr[üu]fung|devoir|assignement/i.test(name);
   }
 
-  public isPersonal(name: string): boolean {
+  public isPersonal(name: string, profileIds?: string[]): boolean {
     const trimmed = (name || '').trim();
     if (!trimmed) return false;
     if (/personal|mi calendario|my calendar|default calendar/i.test(trimmed)) {
@@ -472,32 +472,29 @@ export class GoogleCalendarAdapter {
     }
     const norm = this.normalizeSubjectText(trimmed);
     if (!norm) return false;
-    const profileIds = this.getActiveProfileIdentifiers();
-    return profileIds.some((id) => norm === id || trimmed.toLowerCase() === id);
+    const ids = profileIds ?? this.getActiveProfileIdentifiers();
+    return ids.some((id) => norm === id || trimmed.toLowerCase() === id);
   }
 
-  public isOther(name: string): boolean {
-    return /task|tarea|festivo|holiday|feiertag|vacance|vacaci|ferie|recordatorio|reminder/i.test(name) || this.isPersonal(name);
+  public isOther(name: string, profileIds?: string[]): boolean {
+    return /task|tarea|festivo|holiday|feiertag|vacance|vacaci|ferie|recordatorio|reminder/i.test(name) || this.isPersonal(name, profileIds);
   }
 
   public isBirthday(name: string): boolean {
     return /cumpleaño|birthday|anniversaire|geburtstag|aniversari/i.test(name);
   }
 
-  private matchesConfiguredSubject(name: string, configured: string[]): boolean {
+  private matchesConfiguredSubject(name: string, configured: string[], preNormalized?: string[]): boolean {
     if (configured.length === 0) return false;
     const normCandidate = this.normalizeSubjectText(name);
     if (!normCandidate) return false;
 
-    return configured.some((subj) => {
-      const normSubj = this.normalizeSubjectText(subj);
-      if (!normSubj) return false;
-      return (
-        normCandidate === normSubj ||
-        normCandidate.startsWith(normSubj + ' ') ||
-        normCandidate.endsWith(' ' + normSubj)
-      );
-    });
+    const norms = preNormalized ?? configured.map((s) => this.normalizeSubjectText(s)).filter(Boolean);
+    return norms.some((normSubj) => (
+      normCandidate === normSubj ||
+      normCandidate.startsWith(normSubj + ' ') ||
+      normCandidate.endsWith(' ' + normSubj)
+    ));
   }
 
   private hasExplicitTermSubjects(): boolean {
@@ -508,43 +505,103 @@ export class GoogleCalendarAdapter {
     }
   }
 
-  private isArchivedInOtherTerm(name: string, activeConfigured: string[]): boolean {
-    if (this.matchesConfiguredSubject(name, activeConfigured)) return false;
+  private loadArchivedSubjectNames(): string[] {
+    const allNames: string[] = [];
     try {
       const rawArchive = getIsolatedItem('gcal_terms_archive');
-      if (!rawArchive) return false;
+      if (!rawArchive) return allNames;
       const archive = JSON.parse(rawArchive);
-      if (!archive || typeof archive !== 'object') return false;
+      if (!archive || typeof archive !== 'object') return allNames;
       for (const snap of Object.values(archive) as any[]) {
         if (snap && Array.isArray(snap.subjects)) {
-          const archivedNames = snap.subjects
-            .map((s: any) => (typeof s === 'string' ? s : s?.name || ''))
-            .filter(Boolean);
-          if (this.matchesConfiguredSubject(name, archivedNames)) {
-            return true;
+          for (const s of snap.subjects) {
+            const n = typeof s === 'string' ? s : s?.name || '';
+            if (n) allNames.push(n);
           }
         }
       }
     } catch (_) {}
-    return false;
+    return allNames;
   }
 
-  public isClass(name: string): boolean {
+  private buildPassClassificationContext(): {
+    hasExplicitTerms: boolean;
+    configured: string[];
+    configuredNorm: string[];
+    getProfileIds: () => string[];
+    getArchivedNorm: () => string[];
+  } {
+    let rawSubjects: string | null = null;
+    try {
+      rawSubjects = getIsolatedItem('gcal_academic_subjects');
+    } catch (_) {}
+    const hasExplicitTerms = rawSubjects !== null;
+    let configured: string[] = [];
+    if (rawSubjects) {
+      try {
+        const parsed = JSON.parse(rawSubjects);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const names = parsed
+            .map((p: any) => (typeof p === 'string' ? p.trim() : (p?.name || '').trim()))
+            .filter(Boolean);
+          if (names.length > 0) configured = Array.from(new Set(names));
+        }
+      } catch (_) {}
+    }
+    const configuredNorm = configured.map((s) => this.normalizeSubjectText(s)).filter(Boolean);
+    let profileIds: string[] | null = null;
+    let archivedNorm: string[] | null = null;
+
+    return {
+      hasExplicitTerms,
+      configured,
+      configuredNorm,
+      getProfileIds: () => {
+        if (profileIds === null) profileIds = this.getActiveProfileIdentifiers();
+        return profileIds;
+      },
+      getArchivedNorm: () => {
+        if (archivedNorm === null) {
+          archivedNorm = this.loadArchivedSubjectNames()
+            .map((n) => this.normalizeSubjectText(n))
+            .filter(Boolean);
+        }
+        return archivedNorm;
+      }
+    };
+  }
+
+  private isArchivedInOtherTerm(
+    name: string,
+    activeConfigured: string[],
+    passCtx?: ReturnType<GoogleCalendarAdapter['buildPassClassificationContext']>
+  ): boolean {
+    if (this.matchesConfiguredSubject(name, activeConfigured, passCtx?.configuredNorm)) return false;
+    const archivedNorm = passCtx
+      ? passCtx.getArchivedNorm()
+      : this.loadArchivedSubjectNames().map((n) => this.normalizeSubjectText(n)).filter(Boolean);
+    if (archivedNorm.length === 0) return false;
+    return this.matchesConfiguredSubject(name, archivedNorm, archivedNorm);
+  }
+
+  public isClass(name: string, passCtx?: ReturnType<GoogleCalendarAdapter['buildPassClassificationContext']>): boolean {
     if (!name || !name.trim()) return false;
     if (this.isAcademic(name) || this.isBirthday(name)) {
       return false;
     }
-    const configured = this.getConfiguredSubjects();
-    if (this.matchesConfiguredSubject(name, configured)) {
+    const configured = passCtx ? passCtx.configured : this.getConfiguredSubjects();
+    if (this.matchesConfiguredSubject(name, configured, passCtx?.configuredNorm)) {
       return true;
     }
-    if (this.hasExplicitTermSubjects()) {
+    const hasExplicit = passCtx ? passCtx.hasExplicitTerms : this.hasExplicitTermSubjects();
+    if (hasExplicit) {
       // If active term is explicitly empty or this subject belongs to another archived term, hide it
-      if (configured.length === 0 || this.isArchivedInOtherTerm(name, configured)) {
+      if (configured.length === 0 || this.isArchivedInOtherTerm(name, configured, passCtx)) {
         return false;
       }
     }
-    if (this.isOther(name) || this.isPersonal(name)) {
+    const profileIds = passCtx ? passCtx.getProfileIds() : undefined;
+    if (this.isOther(name, profileIds) || this.isPersonal(name, profileIds)) {
       return false;
     }
     return true;
@@ -605,11 +662,14 @@ export class GoogleCalendarAdapter {
   /**
    * Tags native Google Calendar rows with data-gcal-type attribute for instant pure CSS filtering.
    */
-  public tagCalendarRows(): void {
+  public tagCalendarRows(passCtx?: ReturnType<GoogleCalendarAdapter['buildPassClassificationContext']>): void {
     if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
     const checkboxes = Array.from(
       document.querySelectorAll<HTMLInputElement>('input[type="checkbox"], [role="checkbox"]')
     );
+    if (checkboxes.length === 0) return;
+
+    const ctx = passCtx ?? this.buildPassClassificationContext();
 
     checkboxes.forEach((cb) => {
       const row = cb.closest<HTMLElement>('.XXcuqd') || cb.closest<HTMLElement>('li, .DYTqTd, [role="listitem"]');
@@ -621,13 +681,15 @@ export class GoogleCalendarAdapter {
       let type = 'other';
       if (this.isBirthday(rawName)) {
         type = 'birthday';
-      } else if (this.isClass(rawName)) {
+      } else if (this.isClass(rawName, ctx)) {
         type = 'class';
       } else if (this.isAcademic(rawName)) {
         type = 'academic';
       }
 
-      row.setAttribute('data-gcal-type', type);
+      if (row.getAttribute('data-gcal-type') !== type) {
+        row.setAttribute('data-gcal-type', type);
+      }
     });
   }
 
@@ -645,10 +707,13 @@ export class GoogleCalendarAdapter {
 
     // Instant compositor-level CSS filtering (0ms latency, zero lag)
     if (document.body && typeof document.body.setAttribute === 'function') {
-      document.body.setAttribute('data-gcal-tab', tab);
+      if (typeof document.body.getAttribute !== 'function' || document.body.getAttribute('data-gcal-tab') !== tab) {
+        document.body.setAttribute('data-gcal-tab', tab);
+      }
     }
 
-    this.tagCalendarRows();
+    const passCtx = this.buildPassClassificationContext();
+    this.tagCalendarRows(passCtx);
     this.enhanceAcademicChips();
 
     // Synchronize native checkbox checked status so events on the calendar grid reflect the active tab
@@ -662,23 +727,24 @@ export class GoogleCalendarAdapter {
           this.initialSyncDone = true;
         }
 
-        const hasAcademicCalendars = checkboxes.some((cb) => {
+        const resolvedRows = checkboxes.map((cb) => {
           const row = cb.closest<HTMLElement>('.XXcuqd') || cb.closest<HTMLElement>('li, .DYTqTd, [role="listitem"]');
           const rawName = cb.getAttribute('aria-label') || row?.textContent?.trim() || '';
-          return this.isAcademic(rawName);
+          return { cb, row, rawName };
         });
 
-        checkboxes.forEach((cb) => {
-          const row = cb.closest<HTMLElement>('.XXcuqd') || cb.closest<HTMLElement>('li, .DYTqTd, [role="listitem"]');
-          if (!row) return;
+        const hasAcademicCalendars = resolvedRows.some(({ rawName }) => this.isAcademic(rawName));
+        const hideBirthdays = this.shouldHideBirthdays();
+        const allowPrimaryFallback =
+          tab === 'ENTREGAS_EXAMENES' ? getIsolatedItem('gcal_allow_primary_in_academic') === 'true' : false;
 
-          const rawName = cb.getAttribute('aria-label') || row.textContent?.trim() || '';
-          if (!rawName) return;
+        resolvedRows.forEach(({ cb, row, rawName }) => {
+          if (!row || !rawName) return;
 
           const isChecked = cb instanceof HTMLInputElement ? cb.checked : cb.getAttribute('aria-checked') === 'true';
 
           if (this.isBirthday(rawName)) {
-            if (isChecked && this.shouldHideBirthdays()) {
+            if (isChecked && hideBirthdays) {
               cb.click();
             }
             return;
@@ -686,11 +752,10 @@ export class GoogleCalendarAdapter {
 
           let shouldCheck = true;
           if (tab === 'CLASES') {
-            shouldCheck = this.isClass(rawName);
+            shouldCheck = this.isClass(rawName, passCtx);
           } else if (tab === 'ENTREGAS_EXAMENES') {
-            const allowPrimaryFallback = getIsolatedItem('gcal_allow_primary_in_academic') === 'true';
             shouldCheck = hasAcademicCalendars
-              ? this.isAcademic(rawName) || (allowPrimaryFallback && this.isPersonal(rawName))
+              ? this.isAcademic(rawName) || (allowPrimaryFallback && this.isPersonal(rawName, passCtx.getProfileIds()))
               : true;
           } else {
             shouldCheck = true;
@@ -1293,8 +1358,10 @@ export class GoogleCalendarAdapter {
     }
 
     // 2. Load any previously saved dynamic colors from isolated storage
+    let cachedRaw: string | null = null;
     try {
-      const cached = JSON.parse(getIsolatedItem('gcal_subject_colors') || '{}');
+      cachedRaw = getIsolatedItem('gcal_subject_colors');
+      const cached = JSON.parse(cachedRaw || '{}');
       for (const [key, color] of Object.entries(cached)) {
         if (typeof color === 'string' && color) {
           colorMap.set(key.toLowerCase(), color);
@@ -1359,7 +1426,10 @@ export class GoogleCalendarAdapter {
           for (const [k, v] of colorMap.entries()) {
             obj[k] = v;
           }
-          setIsolatedItem('gcal_subject_colors', JSON.stringify(obj));
+          const nextJson = JSON.stringify(obj);
+          if (nextJson !== cachedRaw) {
+            setIsolatedItem('gcal_subject_colors', nextJson);
+          }
         } catch (_) {}
       }
     }
@@ -1442,6 +1512,35 @@ export class GoogleCalendarAdapter {
     if (chips.length === 0) return;
 
     const colorMap = this.getSubjectColorMap();
+    const deletedIdsArr = this.deletedEventIds.size > 0 ? Array.from(this.deletedEventIds) : [];
+
+    // Hoist per-pass isolated storage reads ONCE outside the chip loop (zero cross-pass caching)
+    let academicMeta: Record<string, any> = {};
+    try {
+      const rawMeta = getIsolatedItem('gcal_academic_meta');
+      if (rawMeta) {
+        const parsedMeta = JSON.parse(rawMeta);
+        if (parsedMeta && typeof parsedMeta === 'object') {
+          academicMeta = parsedMeta;
+        }
+      }
+    } catch (_) {}
+
+    const passCtx = this.buildPassClassificationContext();
+    let activeTermKey = '';
+    if (passCtx.hasExplicitTerms) {
+      try {
+        const rawPlan = getIsolatedItem('gcal_academic_plan');
+        if (rawPlan) {
+          const p = JSON.parse(rawPlan);
+          if (p && p.currentYear && p.currentPeriod) {
+            activeTermKey = `Y${p.currentYear}-P${p.currentPeriod}`;
+          }
+        }
+      } catch (_) {}
+    }
+
+    let detectedClasses: string[] | null = null;
 
     chips.forEach((chip) => {
       const rawAria = chip.getAttribute('aria-label') || '';
@@ -1451,9 +1550,9 @@ export class GoogleCalendarAdapter {
 
       // Check if event is marked as deleted by eventId; purge immediately and skip
       if (
-        this.deletedEventIds.size > 0 &&
+        deletedIdsArr.length > 0 &&
         chipEventId &&
-        Array.from(this.deletedEventIds).some((delId) => chipEventId.includes(delId))
+        deletedIdsArr.some((delId) => chipEventId.includes(delId))
       ) {
         chip.style.display = 'none';
         chip.remove();
@@ -1526,19 +1625,14 @@ export class GoogleCalendarAdapter {
         }
       }
 
-      // Extract description & cached subject from isolated storage if available
-      let cachedDesc = '';
-      let cachedTermKey = '';
-      try {
-        const meta = JSON.parse(getIsolatedItem('gcal_academic_meta') || '{}');
-        const cleanKey = title.toLowerCase().trim();
-        const fullKey = `${cleanKey}_${subject.toLowerCase().trim()}`;
-        cachedDesc = meta[fullKey]?.description || meta[cleanKey]?.description || '';
-        cachedTermKey = meta[fullKey]?.termKey || meta[cleanKey]?.termKey || '';
-        if (!subject && (meta[cleanKey]?.subject || meta[fullKey]?.subject)) {
-          subject = meta[cleanKey]?.subject || meta[fullKey]?.subject || '';
-        }
-      } catch (_) {}
+      // Extract description & cached subject from hoisted pass metadata
+      const cleanKey = title.toLowerCase().trim();
+      const initialFullKey = `${cleanKey}_${subject.toLowerCase().trim()}`;
+      const cachedDesc = academicMeta[initialFullKey]?.description || academicMeta[cleanKey]?.description || '';
+      const cachedTermKey = academicMeta[initialFullKey]?.termKey || academicMeta[cleanKey]?.termKey || '';
+      if (!subject && (academicMeta[cleanKey]?.subject || academicMeta[initialFullKey]?.subject)) {
+        subject = academicMeta[cleanKey]?.subject || academicMeta[initialFullKey]?.subject || '';
+      }
 
       // If subject is still empty, match from allText pattern or detected classes
       if (!subject) {
@@ -1550,7 +1644,10 @@ export class GoogleCalendarAdapter {
 
       if (!subject) {
         const cleanAll = this.normalizeStr(allText);
-        for (const className of this.getDetectedClasses()) {
+        if (detectedClasses === null) {
+          detectedClasses = this.getDetectedClasses();
+        }
+        for (const className of detectedClasses) {
           const cleanClass = this.normalizeStr(className);
           if (cleanClass && cleanAll.includes(cleanClass)) {
             subject = className;
@@ -1572,42 +1669,35 @@ export class GoogleCalendarAdapter {
       }
 
       // Filter academic chips by active period when user has configured term subjects
-      if (this.hasExplicitTermSubjects()) {
-        const activeConfigured = this.getConfiguredSubjects();
-        let activeTermKey = '';
-        try {
-          const rawPlan = getIsolatedItem('gcal_academic_plan');
-          if (rawPlan) {
-            const p = JSON.parse(rawPlan);
-            if (p && p.currentYear && p.currentPeriod) {
-              activeTermKey = `Y${p.currentYear}-P${p.currentPeriod}`;
-            }
-          }
-        } catch (_) {}
-
-        const matchesActiveSubject = this.matchesConfiguredSubject(subject, activeConfigured);
+      if (passCtx.hasExplicitTerms) {
+        const activeConfigured = passCtx.configured;
+        const matchesActiveSubject = this.matchesConfiguredSubject(subject, activeConfigured, passCtx.configuredNorm);
         const explicitlyCreatedInActiveTerm = Boolean(
           activeTermKey && cachedTermKey && cachedTermKey === activeTermKey
         );
 
         if (explicitlyCreatedInActiveTerm || matchesActiveSubject) {
-          chip.removeAttribute('data-gcal-inactive-term');
+          if (chip.hasAttribute('data-gcal-inactive-term')) {
+            chip.removeAttribute('data-gcal-inactive-term');
+          }
         } else {
           const belongsToOtherTermByKey = Boolean(
             activeTermKey && cachedTermKey && cachedTermKey !== activeTermKey
           );
           const belongsToOtherTermBySubj =
             subject !== 'Asignatura General' &&
-            (activeConfigured.length === 0 || this.isArchivedInOtherTerm(subject, activeConfigured));
+            (activeConfigured.length === 0 || this.isArchivedInOtherTerm(subject, activeConfigured, passCtx));
 
           if (belongsToOtherTermByKey || belongsToOtherTermBySubj) {
-            chip.setAttribute('data-gcal-inactive-term', 'true');
+            if (chip.getAttribute('data-gcal-inactive-term') !== 'true') {
+              chip.setAttribute('data-gcal-inactive-term', 'true');
+            }
             return;
-          } else {
+          } else if (chip.hasAttribute('data-gcal-inactive-term')) {
             chip.removeAttribute('data-gcal-inactive-term');
           }
         }
-      } else {
+      } else if (chip.hasAttribute('data-gcal-inactive-term')) {
         chip.removeAttribute('data-gcal-inactive-term');
       }
 
@@ -1636,21 +1726,19 @@ export class GoogleCalendarAdapter {
       const badgeBg = isEntrega ? 'rgba(0, 0, 0, 0.10)' : 'rgba(0, 0, 0, 0.35)';
       const timeBg = isEntrega ? 'rgba(0, 0, 0, 0.08)' : 'rgba(0, 0, 0, 0.22)';
 
-      // Check if this entrega is completed / in modo oculto
-      let isCompleted = false;
-      try {
-        const meta = JSON.parse(getIsolatedItem('gcal_academic_meta') || '{}');
-        const cleanKey = title.toLowerCase().trim();
-        const fullKey = `${cleanKey}_${subject.toLowerCase().trim()}`;
-        const evId = chip.getAttribute('data-eventid') || '';
-        if (meta[evId]?.completed || meta[fullKey]?.completed || meta[cleanKey]?.completed) {
-          isCompleted = true;
-        }
-      } catch (_) {}
+      // Check if this entrega is completed / in modo oculto (using hoisted pass metadata)
+      const finalFullKey = `${cleanKey}_${subject.toLowerCase().trim()}`;
+      const isCompleted = Boolean(
+        academicMeta[chipEventId]?.completed ||
+        academicMeta[finalFullKey]?.completed ||
+        academicMeta[cleanKey]?.completed
+      );
 
       if (isCompleted) {
-        chip.classList.add('gcal-chip-dimmed');
-      } else {
+        if (!chip.classList.contains('gcal-chip-dimmed')) {
+          chip.classList.add('gcal-chip-dimmed');
+        }
+      } else if (chip.classList.contains('gcal-chip-dimmed')) {
         chip.classList.remove('gcal-chip-dimmed');
       }
 

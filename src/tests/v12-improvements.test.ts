@@ -1226,4 +1226,77 @@ describe('27. Cursa v1.2 Improvements Verification Suite', () => {
       (globalThis as any).document = prevDoc;
     }
   });
+
+  it('OPT-13a: getSubjectColorMap skips identical storage writes and tagCalendarRows avoids redundant storage reads', () => {
+    const store = new Map<string, string>();
+    let setCalls = 0;
+    let getCalls = 0;
+    const prevLocal = (globalThis as any).localStorage;
+    const prevDoc = (globalThis as any).document;
+    const prevWin = (globalThis as any).window;
+
+    try {
+      (globalThis as any).localStorage = {
+        getItem: (k: string) => { getCalls++; return store.has(k) ? store.get(k)! : null; },
+        setItem: (k: string, v: string) => { setCalls++; store.set(k, String(v)); },
+        removeItem: (k: string) => store.delete(k),
+        clear: () => store.clear(),
+        key: (i: number) => Array.from(store.keys())[i] ?? null,
+        get length() { return store.size; }
+      };
+      (globalThis as any).window = { location: { pathname: '/calendar/u/0/r' } };
+
+      const makeRow = (name: string, color: string) => {
+        const attrs = new Map<string, string>();
+        const row: any = {
+          textContent: name,
+          getAttribute: (a: string) => attrs.get(a) ?? null,
+          setAttribute: (a: string, v: string) => attrs.set(a, v),
+          querySelector: (sel: string) =>
+            sel.includes('--checkbox-color')
+              ? { getAttribute: () => `--checkbox-color: ${color};` }
+              : null
+        };
+        const cb: any = {
+          getAttribute: (a: string) => (a === 'aria-label' ? name : null),
+          closest: () => row
+        };
+        return { row, cb };
+      };
+
+      const rows = [
+        makeRow('Cálculo II', '#98D5E8'),
+        makeRow('Física', '#A1D0CA'),
+        makeRow('Exámenes', '#d50000'),
+        makeRow('Cumpleaños', '#795548')
+      ];
+
+      (globalThis as any).document = {
+        querySelector: () => ({ getAttribute: (a: string) => (a === 'data-email' ? 'opt13a@uni.test' : null) }),
+        querySelectorAll: () => rows.map((r) => r.cb)
+      };
+
+      const adapter = GoogleCalendarAdapter.getInstance();
+      adapter.getSubjectColorMap();
+      const firstPassSets = setCalls;
+      assert.ok(firstPassSets >= 1);
+
+      // Second pass with unchanged sidebar colors must NOT rewrite gcal_subject_colors
+      setCalls = 0;
+      adapter.getSubjectColorMap();
+      assert.equal(setCalls, 0);
+
+      // tagCalendarRows over 4 rows should read gcal_academic_subjects only ONCE (O(1) per pass)
+      getCalls = 0;
+      adapter.tagCalendarRows();
+      assert.equal(rows[0].row.getAttribute('data-gcal-type'), 'class');
+      assert.equal(rows[2].row.getAttribute('data-gcal-type'), 'academic');
+      assert.equal(rows[3].row.getAttribute('data-gcal-type'), 'birthday');
+      assert.ok(getCalls <= 4, `Expected <= 4 storage reads for 4 rows, got ${getCalls}`);
+    } finally {
+      (globalThis as any).localStorage = prevLocal;
+      (globalThis as any).document = prevDoc;
+      (globalThis as any).window = prevWin;
+    }
+  });
 });
