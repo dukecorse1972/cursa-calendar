@@ -90,6 +90,7 @@ export class GradesChatModal {
     const geminiService = GeminiGradesService.getInstance();
     const hasKey = geminiService.hasApiKey();
     const hasExisting = Boolean(this.existingConfig && this.existingConfig.items.length > 0);
+    const versionHistory = getSubjectGradesHistory(this.currentSubject);
 
     safeSetInnerHTML(
       overlay,
@@ -123,7 +124,7 @@ export class GradesChatModal {
             <div style="position: relative;">
               <button id="cursa-chat-history-btn" type="button" class="cg-btn cg-btn-sm" title="Historial de versiones guardadas">
                 ${GRADES_ICONS.clock(13)}
-                <span>${getSubjectGradesHistory(this.currentSubject).length}</span>
+                <span>${versionHistory.length}</span>
               </button>
               <div id="cursa-chat-history-popover" style="
                 display: none;
@@ -141,12 +142,12 @@ export class GradesChatModal {
                 gap: 6px;
               ">
                 <div style="font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--cg-muted); padding: 2px 6px;">
-                  Versiones guardadas (${getSubjectGradesHistory(this.currentSubject).length}/5)
+                  Versiones guardadas (${versionHistory.length}/5)
                 </div>
                 ${
-                  getSubjectGradesHistory(this.currentSubject).length === 0
+                  versionHistory.length === 0
                     ? `<div style="font-size: 12px; color: var(--cg-muted); padding: 8px 6px;">Aún no hay versiones guardadas para esta asignatura.</div>`
-                    : getSubjectGradesHistory(this.currentSubject)
+                    : versionHistory
                         .map((ver, idx) => {
                           const d = new Date(ver.savedAt);
                           const ts = `${d.toLocaleDateString('es-ES', { day: '2-digit', month: 'short' })} · ${d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`;

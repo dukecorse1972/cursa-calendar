@@ -283,6 +283,7 @@ export class GeminiGradesService {
       }
     };
 
+    const serializedPayload = JSON.stringify(payload);
     let lastStatus = 0;
     let firstErrorDetail = '';
     for (let i = 0; i < CANDIDATE_MODELS.length; i++) {
@@ -300,7 +301,7 @@ export class GeminiGradesService {
               'Content-Type': 'application/json',
               'x-goog-api-key': apiKey
             },
-            body: JSON.stringify(payload),
+            body: serializedPayload,
             signal: controller.signal
           });
         } finally {
@@ -469,6 +470,7 @@ export class GeminiGradesService {
       }
     };
 
+    const serializedPayload = JSON.stringify(payload);
     for (let i = 0; i < CANDIDATE_MODELS.length; i++) {
       const model = CANDIDATE_MODELS[i];
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
@@ -485,7 +487,7 @@ export class GeminiGradesService {
               'Content-Type': 'application/json',
               'x-goog-api-key': apiKey
             },
-            body: JSON.stringify(payload),
+            body: serializedPayload,
             signal: controller.signal
           });
         } finally {
