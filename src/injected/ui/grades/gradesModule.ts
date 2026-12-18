@@ -1,5 +1,6 @@
 import { safeSetInnerHTML, escapeHtml } from '../../utils/dom';
 import { GradesSimulatorView } from './gradesSimulatorView';
+import { CalendarPickerMode } from './calendarPickerMode';
 
 export class GradesModule {
   private static instance: GradesModule | null = null;
@@ -108,7 +109,7 @@ export class GradesModule {
       document.head.appendChild(style);
     }
 
-    style.textContent = `
+    const css = `
       #cursa-grades-view-overlay {
         position: fixed;
         top: 64px;
@@ -230,6 +231,9 @@ export class GradesModule {
         background: var(--gcal-surface-hover, rgba(0, 0, 0, 0.08)) !important;
       }
     `;
+    if (style.textContent !== css) {
+      style.textContent = css;
+    }
   }
 
   private createOverlayContainer(): void {
@@ -536,6 +540,15 @@ export class GradesModule {
     let debounceTimer: any = null;
     this.observer = new MutationObserver(() => {
       if (debounceTimer) return;
+      // Fast-path: if brand trigger is already mounted in the live DOM with expected label, skip scheduling
+      if (this.textElement && this.textElement.isConnected && this.textElement.id === 'cursa-brand-logo-trigger') {
+        const expectedLabel = this.isGradesViewActive ? 'Calificaciones' : this.originalText || 'Calendario';
+        const existingLabel = this.textElement.querySelector<HTMLElement>('.cursa-brand-text-label');
+        const existingChevron = this.textElement.querySelector<HTMLElement>('#cursa-brand-chevron');
+        if (existingLabel && existingChevron && existingLabel.textContent === expectedLabel) {
+          return;
+        }
+      }
       debounceTimer = setTimeout(() => {
         debounceTimer = null;
         const trigger = document.getElementById('cursa-brand-logo-trigger');
@@ -618,6 +631,11 @@ export class GradesModule {
           this.closeDropdownMenu();
           return;
         }
+        if (CalendarPickerMode.getInstance().isActive()) {
+          e.preventDefault();
+          CalendarPickerMode.getInstance().cancel();
+          return;
+        }
         if (this.isGradesViewActive) {
           const chatModal = document.querySelector('#cursa-grades-chat-modal-overlay');
           if (!chatModal) {
@@ -645,12 +663,18 @@ export class GradesModule {
   }
 
   public destroy(): void {
+    CalendarPickerMode.destroyIfInstantiated();
     this.closeDropdownMenu();
     this.showCalendarView();
+    GradesSimulatorView.destroyIfInstantiated();
     this.cleanupListenersOnly();
     if (this.overlayEl && this.overlayEl.parentNode) {
       this.overlayEl.parentNode.removeChild(this.overlayEl);
       this.overlayEl = null;
+    }
+    if (typeof document !== 'undefined') {
+      document.getElementById('cursa-grades-module-styles')?.remove();
+      document.getElementById('cursa-grades-v2-styles')?.remove();
     }
     GradesModule.instance = null;
   }

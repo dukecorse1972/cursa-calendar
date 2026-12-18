@@ -109,7 +109,7 @@ export function setupFocusTrap(container: HTMLElement): () => void {
   }
 
   // Initial focus on first input or first button
-  setTimeout(() => {
+  const focusTimer = setTimeout(() => {
     const focusables = getFocusableElements();
     const primaryInput = focusables.find((el) => el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') || focusables[0];
     if (primaryInput && typeof primaryInput.focus === 'function') {
@@ -120,6 +120,7 @@ export function setupFocusTrap(container: HTMLElement): () => void {
   }, 60);
 
   return () => {
+    clearTimeout(focusTimer);
     if (container && typeof container.removeEventListener === 'function') {
       try {
         container.removeEventListener('keydown', handleKeyDown);

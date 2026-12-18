@@ -5,16 +5,7 @@
 
 export const GRADES_STYLES_ID = 'cursa-grades-v2-styles';
 
-export function injectGradesStyles(): void {
-  if (typeof document === 'undefined') return;
-  let style = document.getElementById(GRADES_STYLES_ID) as HTMLStyleElement | null;
-  if (!style) {
-    style = document.createElement('style');
-    style.id = GRADES_STYLES_ID;
-    document.head.appendChild(style);
-  }
-
-  style.textContent = `
+const GRADES_STYLES_CSS = `
     /* ===== Theme Tokens (Adaptive Light & Dark) ===== */
     #cursa-grades-view-root,
     #cursa-grades-chat-modal-overlay {
@@ -1461,4 +1452,18 @@ export function injectGradesStyles(): void {
       animation: cgSpin 0.75s linear infinite;
     }
   `;
+
+export function injectGradesStyles(): void {
+  if (typeof document === 'undefined') return;
+  let style = document.getElementById(GRADES_STYLES_ID) as HTMLStyleElement | null;
+  if (style && style.textContent === GRADES_STYLES_CSS) {
+    return;
+  }
+  if (!style) {
+    style = document.createElement('style');
+    style.id = GRADES_STYLES_ID;
+    document.head.appendChild(style);
+  }
+
+  style.textContent = GRADES_STYLES_CSS;
 }

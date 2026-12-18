@@ -332,6 +332,12 @@ export function calculateAccumulatedScore(
   };
 }
 
+export interface TargetGradePrecomputed {
+  accumulated?: ReturnType<typeof calculateAccumulatedScore>;
+  groups?: GradeGroup[];
+  cutoffDiagnostics?: CutoffDiagnostic[];
+}
+
 /**
  * Evaluates all cutoff rules across 3 levels:
  * 1. Item-level cutoffs (`item.minGradeRequired`)
@@ -344,7 +350,8 @@ export function evaluateCutoffs(
   blockCutoffs?: Record<string, number>,
   simulatedGrades?: SimulatedGradesMap,
   fallbackSimulatedScore?: number | null,
-  blockRules?: Record<string, BlockRule>
+  blockRules?: Record<string, BlockRule>,
+  precomputedGroups?: GradeGroup[]
 ): CutoffDiagnostic[] {
   const diagnostics: CutoffDiagnostic[] = [];
   const getProjected = (item: GradeItem): number | null => {
@@ -390,7 +397,7 @@ export function evaluateCutoffs(
     Boolean(blockRules && Object.values(blockRules).some((r) => hasValidGrade(r.minGradeRequired)));
 
   if (hasAnyBlockCutoff) {
-    const groups = groupGradeItems(items, blockCutoffs, blockRules);
+    const groups = precomputedGroups ?? groupGradeItems(items, blockCutoffs, blockRules);
     for (const group of groups) {
       const req = group.minGradeRequired;
       if (!hasValidGrade(req) || req <= 0 || group.totalWeight <= 0) continue;
@@ -500,17 +507,18 @@ export function calculateTargetRequiredGrade(
   targetGrade: number,
   minFinalGradeRequired?: number | null,
   blockCutoffs?: Record<string, number>,
-  blockRules?: Record<string, BlockRule>
+  blockRules?: Record<string, BlockRule>,
+  precomputed?: TargetGradePrecomputed
 ): TargetGradeCalculation {
-  const { accumulatedPoints, gradedWeight, totalWeight, maxPossibleGrade } = calculateAccumulatedScore(
-    items,
-    blockRules
-  );
+  const { accumulatedPoints, gradedWeight, totalWeight, maxPossibleGrade } =
+    precomputed?.accumulated ?? calculateAccumulatedScore(items, blockRules);
   const pendingItems = items.filter((it) => !it.isBonus && !hasValidGrade(it.grade));
   const rawRemaining = Math.max(0, round1(totalWeight - gradedWeight));
   const remainingWeight = pendingItems.length > 0 ? rawRemaining : 0;
 
-  const cutoffDiagnostics = evaluateCutoffs(items, minFinalGradeRequired, blockCutoffs, undefined, null, blockRules);
+  const cutoffDiagnostics =
+    precomputed?.cutoffDiagnostics ??
+    evaluateCutoffs(items, minFinalGradeRequired, blockCutoffs, undefined, null, blockRules, precomputed?.groups);
   const hasFailedCutoff = cutoffDiagnostics.some((d) => d.status === 'FAILED' || d.status === 'IMPOSSIBLE');
   const failedDiag = cutoffDiagnostics.find((d) => d.status === 'FAILED' || d.status === 'IMPOSSIBLE');
 
@@ -563,7 +571,7 @@ export function calculateTargetRequiredGrade(
     (blockCutoffs && Object.keys(blockCutoffs).length > 0) ||
     (blockRules && Object.values(blockRules).some((r) => hasValidGrade(r.minGradeRequired)))
   ) {
-    const groups = groupGradeItems(items, blockCutoffs, blockRules);
+    const groups = precomputed?.groups ?? groupGradeItems(items, blockCutoffs, blockRules);
     for (const group of groups) {
       if (group.isCutoffImpossible) {
         blockAlreadyFailed = true;
@@ -618,7 +626,8 @@ export function calculateScenarioSimulation(
   fallbackSimulatedScore: number | null = 5.0,
   minFinalGradeRequired?: number | null,
   blockCutoffs?: Record<string, number>,
-  blockRules?: Record<string, BlockRule>
+  blockRules?: Record<string, BlockRule>,
+  precomputedGroups?: GradeGroup[]
 ): ScenarioSimulationResult {
   const cutoff = hasValidGrade(minFinalGradeRequired) ? minFinalGradeRequired : null;
 
@@ -667,7 +676,8 @@ export function calculateScenarioSimulation(
     blockCutoffs,
     simulatedGrades,
     fallbackSimulatedScore,
-    blockRules
+    blockRules,
+    precomputedGroups
   );
 
   const failedCutoffs = cutoffDiagnostics.filter(

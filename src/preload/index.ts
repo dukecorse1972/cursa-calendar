@@ -5,6 +5,7 @@ import { OnboardingModal } from '../injected/ui/onboardingModal';
 import { GradesSimulatorView } from '../injected/ui/grades/gradesSimulatorView';
 import { GradesModule } from '../injected/ui/grades/gradesModule';
 import { clearSessionAccountCache } from '../injected/utils/storage';
+import { flushPendingAutoBackup } from '../injected/services/academicPlanService';
 
 function isAllowedPreloadOrigin(): boolean {
   try {
@@ -120,6 +121,7 @@ ipcRenderer.on('open-academic-settings', () => {
 // 7. Listen for Google sign-out signal to clear transient session state
 ipcRenderer.on('user-logged-out', () => {
   try {
+    flushPendingAutoBackup({ detachUnloadListener: true });
     clearSessionAccountCache();
     destroyCustomLayer();
   } catch (err) {

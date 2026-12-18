@@ -525,14 +525,25 @@ export function buildCheckCalendarExistsScript(calName: string): string {
   const safeTarget = String(calName || '').toLowerCase().trim();
   return `(() => {
     const target = ${JSON.stringify(safeTarget)};
-    const items = Array.from(document.querySelectorAll('span, div[title], [role="checkbox"], [role="treeitem"]'));
-    return items.some(el => {
+    const matchesTarget = (el) => {
       const text = (el.textContent || '').trim().toLowerCase();
       const title = (el.getAttribute('title') || '').trim().toLowerCase();
       const label = (el.getAttribute('aria-label') || '').trim().toLowerCase();
       return text === target || title === target || label === target ||
              text.startsWith(target) || title.startsWith(target) || label.startsWith(target);
-    });
+    };
+    const sidebarRows = document.querySelectorAll('.XXcuqd');
+    if (sidebarRows.length > 0) {
+      for (const row of Array.from(sidebarRows)) {
+        if (matchesTarget(row)) return true;
+        const inner = row.querySelectorAll('span, div[title], [role="checkbox"], [role="treeitem"]');
+        for (const el of Array.from(inner)) {
+          if (matchesTarget(el)) return true;
+        }
+      }
+    }
+    const items = Array.from(document.querySelectorAll('span, div[title], [role="checkbox"], [role="treeitem"]'));
+    return items.some(matchesTarget);
   })()`;
 }
 

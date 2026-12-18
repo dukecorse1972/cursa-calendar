@@ -13,6 +13,7 @@ export class ThemeManager {
   private observer: MutationObserver | null = null;
   private mediaQuery: MediaQueryList | null = null;
   private mediaListener: ((e: MediaQueryListEvent) => void) | null = null;
+  private isApplyingVariables: boolean = false;
 
   public static getInstance(): ThemeManager {
     if (!ThemeManager.instance) {
@@ -59,7 +60,7 @@ export class ThemeManager {
     // 1. Observe DOM attributes on documentElement and body
     if (!this.observer) {
       this.observer = new MutationObserver(() => {
-        if (this.preference !== 'AUTO') return;
+        if (this.isApplyingVariables || this.preference !== 'AUTO') return;
         const detected = this.detectCurrentTheme();
         if (detected !== this.currentMode) {
           this.setTheme(detected);
@@ -165,20 +166,39 @@ export class ThemeManager {
   }
 
   private applyCssVariables(): void {
-    const tokens = this.getTokens();
-    const root = document.documentElement;
-    root.style.setProperty('--gcal-bg', tokens.background);
-    root.style.setProperty('--gcal-background', tokens.background);
-    root.style.setProperty('--gcal-surface', tokens.surface);
-    root.style.setProperty('--gcal-surface-hover', tokens.surfaceHover);
-    root.style.setProperty('--gcal-border', tokens.border);
-    root.style.setProperty('--gcal-text', tokens.text);
-    root.style.setProperty('--gcal-secondary-text', tokens.secondaryText);
-    root.style.setProperty('--gcal-accent', tokens.accent);
-    root.style.setProperty('--gcal-selected', tokens.selected);
-    root.style.setProperty('--gcal-disabled', tokens.disabled);
-    root.setAttribute('data-cursa-theme', this.currentMode.toLowerCase());
-    this.syncCalendarThemeStyles();
+    this.isApplyingVariables = true;
+    try {
+      const tokens = this.getTokens();
+      const root = document.documentElement;
+      root.style.setProperty('--gcal-bg', tokens.background);
+      root.style.setProperty('--gcal-background', tokens.background);
+      root.style.setProperty('--gcal-surface', tokens.surface);
+      root.style.setProperty('--gcal-surface-hover', tokens.surfaceHover);
+      root.style.setProperty('--gcal-border', tokens.border);
+      root.style.setProperty('--gcal-text', tokens.text);
+      root.style.setProperty('--gcal-secondary-text', tokens.secondaryText);
+      root.style.setProperty('--gcal-accent', tokens.accent);
+      root.style.setProperty('--gcal-selected', tokens.selected);
+      root.style.setProperty('--gcal-disabled', tokens.disabled);
+      const nextThemeAttr = this.currentMode.toLowerCase();
+      if (root.getAttribute('data-cursa-theme') !== nextThemeAttr) {
+        root.setAttribute('data-cursa-theme', nextThemeAttr);
+      }
+      this.syncCalendarThemeStyles();
+    } finally {
+      const queuedRecords = typeof this.observer?.takeRecords === 'function' ? this.observer.takeRecords() : [];
+      this.isApplyingVariables = false;
+      // Preserve any legitimate external theme mutation queued alongside our own root.style writes
+      const hasExternalMutation = queuedRecords.some(
+        (r) => !(r.target === document.documentElement && r.attributeName === 'style')
+      );
+      if (hasExternalMutation && this.preference === 'AUTO') {
+        const detected = this.detectCurrentTheme();
+        if (detected !== this.currentMode) {
+          this.setTheme(detected);
+        }
+      }
+    }
   }
 
   private syncCalendarThemeStyles(): void {
@@ -204,8 +224,9 @@ export class ThemeManager {
       document.head.appendChild(style);
     }
 
+    let nextCss = '';
     if (this.currentMode === 'SEPIA') {
-      style.textContent = `
+      nextCss = `
         html[data-cursa-theme="sepia"],
         html[data-cursa-theme="sepia"] body {
           color-scheme: light !important;
@@ -267,7 +288,7 @@ export class ThemeManager {
         }
       `;
     } else if (this.currentMode === 'LIGHT') {
-      style.textContent = `
+      nextCss = `
         html[data-cursa-theme="light"],
         html[data-cursa-theme="light"] body {
           color-scheme: light !important;
@@ -325,7 +346,7 @@ export class ThemeManager {
         }
       `;
     } else if (this.currentMode === 'DARK') {
-      style.textContent = `
+      nextCss = `
         html[data-cursa-theme="dark"],
         html[data-cursa-theme="dark"] body {
           color-scheme: dark !important;
@@ -348,6 +369,9 @@ export class ThemeManager {
         }
       `;
     }
+    if (nextCss && style.textContent !== nextCss) {
+      style.textContent = nextCss;
+    }
   }
 
   public destroy(): void {
@@ -361,6 +385,9 @@ export class ThemeManager {
       this.mediaListener = null;
     }
     this.listeners.clear();
+    if (typeof document !== 'undefined') {
+      document.getElementById('cursa-sepia-gcal-styles')?.remove();
+    }
     ThemeManager.instance = null;
   }
 }

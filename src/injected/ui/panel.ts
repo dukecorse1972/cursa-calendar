@@ -51,6 +51,9 @@ export class AcademicPanel {
   private unsubscribeState: (() => void) | null = null;
   private observer: MutationObserver | null = null;
   private removeEventListeners: (() => void) | null = null;
+  private initialized: boolean = false;
+  private onboardingTimer: ReturnType<typeof setTimeout> | null = null;
+  private observerDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   private lastNavTime = 0;
 
   public static getInstance(): AcademicPanel {
@@ -63,6 +66,11 @@ export class AcademicPanel {
   private constructor() {}
 
   public init(): void {
+    if (this.initialized) {
+      this.mountInTopHeader();
+      return;
+    }
+    this.initialized = true;
     // 1. Inject fluid tab styles
     this.injectFluidTabStyles();
 
@@ -121,7 +129,8 @@ export class AcademicPanel {
     const hasCompleted = getIsolatedItem('gcal_academic_onboarding_completed') === 'true';
     const hasSubjects = Boolean(getIsolatedItem('gcal_academic_subjects'));
     if (!hasCompleted && !hasSubjects) {
-      setTimeout(() => {
+      this.onboardingTimer = setTimeout(() => {
+        this.onboardingTimer = null;
         OnboardingModal.getInstance().open();
       }, 700);
     }
@@ -261,6 +270,9 @@ export class AcademicPanel {
   }
 
   public mountInTopHeader(): boolean {
+    if (this.headerTabsContainer && this.headerTabsContainer.isConnected) {
+      return true;
+    }
     const target = this.findHeaderMountTarget();
     if (!target || !target.container) return false;
 
@@ -534,13 +546,50 @@ export class AcademicPanel {
   private setupObservation(): void {
     if (this.observer) return;
 
+    const CURSA_SELF_CONTAINERS =
+      '#cursa-grades-view-overlay, #cursa-grades-chat-modal-overlay, #cursa-onboarding-overlay, #gcal-academic-creator-overlay, #gcal-academic-detail-overlay, #gcal-header-academic-tabs, #cursa-brand-dropdown-menu, #cursa-cal-diag-banner, .custom-academic-container';
+
     const startObserving = () => {
       if (!document.body || this.observer) return;
-      let debounceTimer: any = null;
-      this.observer = new MutationObserver(() => {
-        if (debounceTimer) return;
-        debounceTimer = setTimeout(() => {
-          debounceTimer = null;
+      this.observer = new MutationObserver((mutations) => {
+        if (this.observerDebounceTimer) return;
+
+        const tabsDetached = !this.headerTabsContainer || !this.headerTabsContainer.isConnected;
+        let hasRelevantMutation = tabsDetached;
+        if (!hasRelevantMutation) {
+          for (const m of mutations) {
+            if (m.addedNodes.length === 0 && m.removedNodes.length === 0) continue;
+            const targetEl = m.target instanceof Element ? m.target : m.target?.parentElement;
+            if (targetEl && typeof targetEl.closest === 'function' && targetEl.closest(CURSA_SELF_CONTAINERS)) {
+              continue;
+            }
+            if (
+              m.addedNodes.length > 0 &&
+              targetEl &&
+              typeof targetEl.closest === 'function' &&
+              targetEl.closest('[role="menu"], .JPdR6b, .goog-menu')
+            ) {
+              hasRelevantMutation = true;
+              break;
+            }
+            for (const node of Array.from(m.addedNodes)) {
+              if (node instanceof Element) {
+                if (
+                  node.matches?.('[role="menu"], .JPdR6b, .goog-menu, header, [role="banner"]') ||
+                  node.querySelector?.('[role="menu"], .JPdR6b, .goog-menu')
+                ) {
+                  hasRelevantMutation = true;
+                  break;
+                }
+              }
+            }
+            if (hasRelevantMutation) break;
+          }
+        }
+        if (!hasRelevantMutation) return;
+
+        this.observerDebounceTimer = setTimeout(() => {
+          this.observerDebounceTimer = null;
           this.mountInTopHeader();
           this.injectSettingsMenuItemIfMenuOpen();
         }, 120);
@@ -893,6 +942,14 @@ export class AcademicPanel {
   }
 
   public destroy(): void {
+    if (this.onboardingTimer) {
+      clearTimeout(this.onboardingTimer);
+      this.onboardingTimer = null;
+    }
+    if (this.observerDebounceTimer) {
+      clearTimeout(this.observerDebounceTimer);
+      this.observerDebounceTimer = null;
+    }
     if (this.unsubscribeState) {
       this.unsubscribeState();
       this.unsubscribeState = null;
@@ -909,6 +966,11 @@ export class AcademicPanel {
       this.headerTabsContainer.parentNode.removeChild(this.headerTabsContainer);
       this.headerTabsContainer = null;
     }
+    if (typeof document !== 'undefined') {
+      document.getElementById('gcal-custom-fluid-tab-styles')?.remove();
+      document.getElementById('gcal-appearance-menuitem')?.remove();
+    }
+    this.initialized = false;
     const legacyBtn = document.getElementById('gcal-academic-settings-btn');
     if (legacyBtn && legacyBtn.parentNode) {
       legacyBtn.parentNode.removeChild(legacyBtn);

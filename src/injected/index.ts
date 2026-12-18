@@ -8,6 +8,7 @@ import { OnboardingModal } from './ui/onboardingModal';
 import { GradesModule } from './ui/grades/gradesModule';
 import { FullEditorNavigation } from './ui/fullEditorNavigation';
 import { GeminiGradesService } from './services/geminiGradesService';
+import { flushPendingAutoBackup } from './services/academicPlanService';
 
 let isInitialized = false;
 
@@ -69,12 +70,13 @@ export function initCustomLayer(): void {
 export function destroyCustomLayer(): void {
   if (!isInitialized) return;
 
+  flushPendingAutoBackup({ detachUnloadListener: true });
   ThemeManager.getInstance().destroy();
   GoogleCalendarAdapter.getInstance().destroy();
   AcademicPanel.getInstance().destroy();
   CreatorModal.getInstance().destroy();
   AcademicDetailModal.getInstance().destroy();
-  OnboardingModal.getInstance().close();
+  OnboardingModal.destroyIfInstantiated();
   GradesModule.getInstance().destroy();
   FullEditorNavigation.getInstance().destroy();
   AppState.getInstance().destroy();

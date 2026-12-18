@@ -28,6 +28,17 @@ export class CalendarPickerMode {
     return CalendarPickerMode.instance;
   }
 
+  public static destroyIfInstantiated(): void {
+    if (CalendarPickerMode.instance) {
+      CalendarPickerMode.instance.cleanup();
+      CalendarPickerMode.instance = null;
+    }
+  }
+
+  public isActive(): boolean {
+    return this.isPicking;
+  }
+
   private constructor() {}
 
   public startSelection(

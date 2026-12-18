@@ -215,11 +215,12 @@ export class AcademicDetailModal {
 
     // 6. Cached description from isolated storage or allText [P0-03]
     let description = '';
+    let academicMeta: Record<string, any> = {};
+    const cleanKey = title.toLowerCase().trim();
+    const fullKey = `${cleanKey}_${subject.toLowerCase().trim()}`;
     try {
-      const meta = JSON.parse(getIsolatedItem('gcal_academic_meta') || '{}');
-      const cleanKey = title.toLowerCase().trim();
-      const fullKey = `${cleanKey}_${subject.toLowerCase().trim()}`;
-      description = meta[fullKey]?.description || meta[cleanKey]?.description || '';
+      academicMeta = JSON.parse(getIsolatedItem('gcal_academic_meta') || '{}') || {};
+      description = academicMeta[fullKey]?.description || academicMeta[cleanKey]?.description || '';
     } catch (_) {}
 
     // Fallback: If not in storage, look for explicit description/notas in chip text
@@ -282,10 +283,7 @@ export class AcademicDetailModal {
     // 10. Completed status
     let isCompleted = false;
     try {
-      const meta = JSON.parse(getIsolatedItem('gcal_academic_meta') || '{}');
-      const cleanKey = title.toLowerCase().trim();
-      const fullKey = `${cleanKey}_${subject.toLowerCase().trim()}`;
-      if (meta[eventId]?.completed || meta[fullKey]?.completed || meta[cleanKey]?.completed) {
+      if (academicMeta[eventId]?.completed || academicMeta[fullKey]?.completed || academicMeta[cleanKey]?.completed) {
         isCompleted = true;
       }
     } catch (_) {}
@@ -1855,6 +1853,9 @@ export class AcademicDetailModal {
 
   public destroy(): void {
     this.close();
+    if (typeof document !== 'undefined') {
+      document.getElementById('gcal-detail-modal-anim-styles')?.remove();
+    }
     AcademicDetailModal.instance = null;
   }
 }

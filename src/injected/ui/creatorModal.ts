@@ -22,6 +22,7 @@ export class CreatorModal {
   private selectedType: EventType = 'EXAMEN';
   private selectedSubject: string = '';
   private focusTrapCleanup: (() => void) | null = null;
+  private closeHideTimer: ReturnType<typeof setTimeout> | null = null;
   private keydownHandler: ((e: KeyboardEvent) => void) | null = null;
 
   // Calendar State
@@ -38,7 +39,15 @@ export class CreatorModal {
   private constructor() {}
 
   public open(prefill?: CreatorModalPrefill): void {
+    if (this.closeHideTimer) {
+      clearTimeout(this.closeHideTimer);
+      this.closeHideTimer = null;
+    }
     if (this.modalOverlay) {
+      if (this.focusTrapCleanup) {
+        this.focusTrapCleanup();
+        this.focusTrapCleanup = null;
+      }
       this.refreshSubjects();
       this.applyPrefill(prefill);
       this.modalOverlay.style.display = 'flex';
@@ -103,7 +112,11 @@ export class CreatorModal {
         card.style.transform = 'scale(0.96) translateY(8px)';
         card.style.opacity = '0';
       }
-      setTimeout(() => {
+      if (this.closeHideTimer) {
+        clearTimeout(this.closeHideTimer);
+      }
+      this.closeHideTimer = setTimeout(() => {
+        this.closeHideTimer = null;
         if (this.modalOverlay) {
           this.modalOverlay.style.display = 'none';
           const errorEl = this.modalOverlay.querySelector('#gcal-creator-error') as HTMLElement;
@@ -1172,6 +1185,10 @@ export class CreatorModal {
   }
 
   public destroy(): void {
+    if (this.closeHideTimer) {
+      clearTimeout(this.closeHideTimer);
+      this.closeHideTimer = null;
+    }
     if (this.keydownHandler) {
       window.removeEventListener('keydown', this.keydownHandler);
       this.keydownHandler = null;
