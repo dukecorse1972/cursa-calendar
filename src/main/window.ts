@@ -104,6 +104,9 @@ export function waitForEventEditExit(win: BrowserWindow, timeoutMs: number): Pro
       if (!win.isDestroyed()) {
         win.webContents.removeListener('did-navigate', checkNav);
         win.webContents.removeListener('did-navigate-in-page', checkNav);
+        if (typeof win.removeListener === 'function') {
+          win.removeListener('closed', onClosed);
+        }
       }
       resolve(result);
     };
@@ -114,6 +117,10 @@ export function waitForEventEditExit(win: BrowserWindow, timeoutMs: number): Pro
       }
     };
 
+    const onClosed = () => {
+      finish(false);
+    };
+
     if (isOffEventEdit()) {
       finish(true);
       return;
@@ -121,6 +128,9 @@ export function waitForEventEditExit(win: BrowserWindow, timeoutMs: number): Pro
 
     win.webContents.on('did-navigate', checkNav);
     win.webContents.on('did-navigate-in-page', checkNav);
+    if (typeof win.once === 'function') {
+      win.once('closed', onClosed);
+    }
     pollTimer = setInterval(checkNav, 40);
     maxTimer = setTimeout(() => finish(isOffEventEdit()), timeoutMs);
   });
@@ -149,6 +159,24 @@ class AsyncOperationQueue {
 
 const bgTaskQueue = new AsyncOperationQueue();
 
+function createBackgroundAutomationWindow(customSession: Session, width: number = 1024, height: number = 768): BrowserWindow {
+  const win = new BrowserWindow({
+    show: false,
+    width,
+    height,
+    webPreferences: {
+      session: customSession,
+      backgroundThrottling: false,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: false
+    }
+  });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  return win;
+}
+
 function setupBackgroundEventCreation(customSession: Session): void {
   if (ipcRegistered) return;
   ipcRegistered = true;
@@ -170,18 +198,7 @@ function setupBackgroundEventCreation(customSession: Session): void {
       const { targetUrl } = formatAcademicEvent(payload, accountIndex);
       logger.info('BackgroundEventCreate', `Creating event: ${payload.title} (${payload.type}) for account index ${accountIndex}`);
 
-      const bgWindow = new BrowserWindow({
-        show: false,
-        width: 1024,
-        height: 768,
-        webPreferences: {
-          session: customSession,
-          backgroundThrottling: false,
-          contextIsolation: true,
-          nodeIntegration: false,
-          sandbox: true
-        }
-      });
+      const bgWindow = createBackgroundAutomationWindow(customSession, 1024, 768);
 
       try {
         await bgWindow.loadURL(targetUrl);
@@ -228,18 +245,7 @@ function setupBackgroundEventCreation(customSession: Session): void {
 
       // Dedicated background window with full desktop dimensions to ensure direct action buttons are visible
       const targetUrl = `https://calendar.google.com/calendar/u/${accountIndex}/r/eventedit/${encodeURIComponent(eventId)}`;
-      const bgWindow = new BrowserWindow({
-        show: false,
-        width: 1366,
-        height: 900,
-        webPreferences: {
-          session: customSession,
-          backgroundThrottling: false,
-          contextIsolation: true,
-          nodeIntegration: false,
-          sandbox: true
-        }
-      });
+      const bgWindow = createBackgroundAutomationWindow(customSession, 1366, 900);
 
       try {
         await bgWindow.loadURL(targetUrl);
@@ -276,18 +282,7 @@ function setupBackgroundEventCreation(customSession: Session): void {
         return { success: false, error: validation.errors.join('; ') };
       }
 
-      const bgWindow = new BrowserWindow({
-        show: false,
-        width: 1024,
-        height: 768,
-        webPreferences: {
-          session: customSession,
-          backgroundThrottling: false,
-          contextIsolation: true,
-          nodeIntegration: false,
-          sandbox: true
-        }
-      });
+      const bgWindow = createBackgroundAutomationWindow(customSession, 1024, 768);
 
       try {
         let editedInPlace = false;
@@ -375,18 +370,7 @@ function setupBackgroundEventCreation(customSession: Session): void {
       logger.info('BackgroundEventDescUpdate', `Syncing description for event ${eventId} on account index ${accountIndex}`);
       const targetUrl = `https://calendar.google.com/calendar/u/${accountIndex}/r/eventedit/${encodeURIComponent(eventId)}`;
 
-      const bgWindow = new BrowserWindow({
-        show: false,
-        width: 1024,
-        height: 768,
-        webPreferences: {
-          session: customSession,
-          backgroundThrottling: false,
-          contextIsolation: true,
-          nodeIntegration: false,
-          sandbox: true
-        }
-      });
+      const bgWindow = createBackgroundAutomationWindow(customSession, 1024, 768);
 
       try {
         await bgWindow.loadURL(targetUrl);
@@ -420,46 +404,43 @@ function setupBackgroundEventCreation(customSession: Session): void {
       const created: string[] = [];
       const failed: string[] = [];
 
-      for (const calName of namesToCreate) {
-        // Prevent duplicate creation: check if calendar already exists in active mainWindow DOM
-        let alreadyExists = false;
-        if (mainWindow && !mainWindow.isDestroyed()) {
+      let bgWindow: BrowserWindow | null = null;
+      const accountIndex = getActiveAccountIndex();
+      try {
+        for (const calName of namesToCreate) {
+          // Prevent duplicate creation: check if calendar already exists in active mainWindow DOM
+          let alreadyExists = false;
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            try {
+              alreadyExists = await mainWindow.webContents.executeJavaScript(buildCheckCalendarExistsScript(calName));
+            } catch (_) {}
+          }
+
+          if (alreadyExists) {
+            logger.info('EnsureAcademicCalendars', `Secondary calendar "${calName}" already exists. Skipping.`);
+            created.push(calName);
+            continue;
+          }
+
+          if (!bgWindow || bgWindow.isDestroyed()) {
+            bgWindow = createBackgroundAutomationWindow(customSession, 1024, 768);
+          } else {
+            // Reset document state between calendar creations so no stale form state carries over
+            await bgWindow.loadURL('about:blank');
+          }
+
           try {
-            alreadyExists = await mainWindow.webContents.executeJavaScript(buildCheckCalendarExistsScript(calName));
-          } catch (_) {}
-        }
-
-        if (alreadyExists) {
-          logger.info('EnsureAcademicCalendars', `Secondary calendar "${calName}" already exists. Skipping.`);
-          created.push(calName);
-          continue;
-        }
-
-        const bgWindow = new BrowserWindow({
-          show: false,
-          width: 1024,
-          height: 768,
-          webPreferences: {
-            session: customSession,
-            backgroundThrottling: false,
-            contextIsolation: true,
-            nodeIntegration: false,
-            sandbox: true
+            await bgWindow.loadURL(`https://calendar.google.com/calendar/u/${accountIndex}/r/settings/createcalendar`);
+            await bgWindow.webContents.executeJavaScript(buildCreateCalendarScript(calName));
+            created.push(calName);
+          } catch (err: any) {
+            logger.warn('EnsureAcademicCalendars', `Failed to create calendar "${calName}": ${err.message}`);
+            failed.push(calName);
           }
-        });
-
-        const accountIndex = getActiveAccountIndex();
-        try {
-          await bgWindow.loadURL(`https://calendar.google.com/calendar/u/${accountIndex}/r/settings/createcalendar`);
-          await bgWindow.webContents.executeJavaScript(buildCreateCalendarScript(calName));
-          created.push(calName);
-        } catch (err: any) {
-          logger.warn('EnsureAcademicCalendars', `Failed to create calendar "${calName}": ${err.message}`);
-          failed.push(calName);
-        } finally {
-          if (!bgWindow.isDestroyed()) {
-            bgWindow.destroy();
-          }
+        }
+      } finally {
+        if (bgWindow && !bgWindow.isDestroyed()) {
+          bgWindow.destroy();
         }
       }
       return {
@@ -490,18 +471,7 @@ function setupBackgroundEventCreation(customSession: Session): void {
         const isEntrega = data.payload.type === 'ENTREGA';
         const changeCalendar = Boolean(data.previousType && data.previousType !== data.payload.type);
 
-        const bgWindow = new BrowserWindow({
-          show: false,
-          width: 1024,
-          height: 768,
-          webPreferences: {
-            session: customSession,
-            backgroundThrottling: false,
-            contextIsolation: true,
-            nodeIntegration: false,
-            sandbox: true
-          }
-        });
+        const bgWindow = createBackgroundAutomationWindow(customSession, 1024, 768);
 
         try {
           let editedInPlace = false;
