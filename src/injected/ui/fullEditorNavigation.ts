@@ -47,11 +47,6 @@ export class FullEditorNavigation {
       window.addEventListener('popstate', () => this.update());
       window.addEventListener('hashchange', () => this.update());
 
-      // Monitor SPA route transitions and DOM rendering
-      this.checkInterval = setInterval(() => {
-        this.update();
-      }, 350);
-
       // Global capture click listener for all close / discard triggers in full editor
       this.clickCaptureHandler = (e: MouseEvent) => {
         if (!this.isFullEditorActive()) return;
@@ -88,10 +83,27 @@ export class FullEditorNavigation {
     return path.includes('/r/eventedit') || path.includes('/eventedit');
   }
 
+  private startEditorPoll(): void {
+    if (this.checkInterval || typeof window === 'undefined') return;
+    this.checkInterval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      this.update();
+    }, 350);
+  }
+
+  private stopEditorPoll(): void {
+    if (this.checkInterval) {
+      clearInterval(this.checkInterval);
+      this.checkInterval = null;
+    }
+  }
+
   public update(): void {
     if (this.isFullEditorActive()) {
       this.setupNativeCloseButton();
+      this.startEditorPoll();
     } else {
+      this.stopEditorPoll();
       this.dismountFallbackButton();
     }
   }

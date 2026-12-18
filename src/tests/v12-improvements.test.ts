@@ -28,6 +28,7 @@ import { pushSubjectGradesVersion, getSubjectGradesHistory } from '../injected/s
 import { getIsolatedItem, setIsolatedItem } from '../injected/utils/storage';
 import { parseAcademicDateString } from '../injected/utils/dateParsers';
 import { sanitizeLogLine, createRotatingFileLogSink } from '../main/fileLogger';
+import { FullEditorNavigation } from '../injected/ui/fullEditorNavigation';
 import {
   saveTermSnapshotToArchive,
   flushPendingAutoBackup,
@@ -547,6 +548,75 @@ describe('27. Cursa v1.2 Improvements Verification Suite', () => {
       (adapter as any).enhanceAcademicChips = origEnhance;
       adapter.destroy();
       assert.equal(docListeners.get('visibilitychange')?.size || 0, 0);
+    } finally {
+      (globalThis as any).document = prevDoc;
+      (globalThis as any).window = prevWin;
+      globalThis.setInterval = prevSetInterval;
+      globalThis.clearInterval = prevClearInterval;
+    }
+  });
+
+  it('OPT-08b: FullEditorNavigation runs polling interval only while /r/eventedit is active', () => {
+    const prevDoc = (globalThis as any).document;
+    const prevWin = (globalThis as any).window;
+    const prevSetInterval = globalThis.setInterval;
+    const prevClearInterval = globalThis.clearInterval;
+
+    let currentPath = '/calendar/u/0/r';
+    let activeIntervals = 0;
+    let nextTimerId = 1;
+
+    try {
+      (globalThis as any).document = {
+        hidden: false,
+        body: { appendChild: () => {} },
+        getElementById: () => null,
+        querySelector: () => null,
+        createElement: () => ({
+          id: '',
+          type: '',
+          style: {},
+          setAttribute: () => {},
+          addEventListener: () => {},
+          remove: () => {}
+        })
+      };
+      (globalThis as any).window = {
+        location: {
+          get pathname() { return currentPath; },
+          href: 'https://calendar.google.com/calendar/u/0/r'
+        },
+        addEventListener: () => {},
+        removeEventListener: () => {}
+      };
+      (globalThis as any).setInterval = () => {
+        activeIntervals++;
+        return nextTimerId++ as any;
+      };
+      (globalThis as any).clearInterval = () => {
+        activeIntervals = Math.max(0, activeIntervals - 1);
+      };
+
+      const nav = FullEditorNavigation.getInstance();
+      nav.init();
+      // Outside /eventedit: zero polling intervals active
+      assert.equal(activeIntervals, 0);
+
+      // Enter /r/eventedit via SPA navigation -> update() starts polling
+      currentPath = '/calendar/u/0/r/eventedit/abc123';
+      nav.update();
+      assert.equal(activeIntervals, 1);
+
+      // Repeated update() while still in editor does not duplicate interval
+      nav.update();
+      assert.equal(activeIntervals, 1);
+
+      // Exit /r/eventedit -> update() stops polling
+      currentPath = '/calendar/u/0/r';
+      nav.update();
+      assert.equal(activeIntervals, 0);
+
+      nav.destroy();
     } finally {
       (globalThis as any).document = prevDoc;
       (globalThis as any).window = prevWin;
