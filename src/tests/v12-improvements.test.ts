@@ -28,6 +28,13 @@ import { pushSubjectGradesVersion, getSubjectGradesHistory } from '../injected/s
 import { getIsolatedItem, setIsolatedItem } from '../injected/utils/storage';
 import { parseAcademicDateString } from '../injected/utils/dateParsers';
 import { sanitizeLogLine, createRotatingFileLogSink } from '../main/fileLogger';
+import {
+  saveTermSnapshotToArchive,
+  flushPendingAutoBackup,
+  exportPortableBackup,
+  importPortableBackup,
+  getAcademicPlan
+} from '../injected/services/academicPlanService';
 import { isNewerVersion, isTrustedReleaseUrl } from '../main/updateChecker';
 
 // Minimal localStorage polyfill for Node unit tests
@@ -338,5 +345,85 @@ describe('27. Cursa v1.2 Improvements Verification Suite', () => {
     assert.equal(isNewerVersion('v1.1.9', '1.2.0'), false);
     assert.equal(isTrustedReleaseUrl('https://github.com/dukecorse1972/cursa-calendar/releases/tag/v1.2.1'), true);
     assert.equal(isTrustedReleaseUrl('https://evil.example.com/cursa/releases/tag/v1.2.1'), false);
+  });
+
+  it('OPT-01a: saveTermSnapshotToArchive does not recursively re-schedule auto-backup and flushes cleanly on destroy', () => {
+    const store = new Map<string, string>();
+    const prevLocal = (globalThis as any).localStorage;
+    const prevWin = (globalThis as any).window;
+    const prevSetTimeout = globalThis.setTimeout;
+    const prevClearTimeout = globalThis.clearTimeout;
+
+    const scheduledCallbacks: Array<{ id: number; fn: () => void; cleared: boolean }> = [];
+    let nextId = 1;
+    const backupCalls: Array<{ jsonContent: string; accountKey?: string }> = [];
+
+    try {
+      (globalThis as any).localStorage = {
+        getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+        setItem: (k: string, v: string) => store.set(k, String(v)),
+        removeItem: (k: string) => store.delete(k),
+        clear: () => store.clear(),
+        key: (i: number) => Array.from(store.keys())[i] ?? null,
+        get length() { return store.size; }
+      };
+      (globalThis as any).window = {
+        location: { pathname: '/calendar/u/0/r' },
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        gcalDesktopAPI: {
+          saveAutoBackup: async (payload: { jsonContent: string; accountKey?: string }) => {
+            backupCalls.push(payload);
+            return { saved: true, skippedDuplicate: false, count: 1, totalBytes: payload.jsonContent.length };
+          }
+        }
+      };
+      (globalThis as any).setTimeout = (fn: () => void) => {
+        const entry = { id: nextId++, fn, cleared: false };
+        scheduledCallbacks.push(entry);
+        return entry.id as any;
+      };
+      (globalThis as any).clearTimeout = (id: any) => {
+        const found = scheduledCallbacks.find((c) => c.id === id);
+        if (found) found.cleared = true;
+      };
+
+      const plan = getAcademicPlan();
+      const subjects = [{ name: 'Física', color: '#98D5E8' }];
+
+      // 1. Trigger single snapshot -> schedules exactly 1 timer
+      saveTermSnapshotToArchive(plan, subjects, 'mildliner');
+      assert.equal(scheduledCallbacks.filter((c) => !c.cleared).length, 1);
+
+      // 2. Fire scheduled timer -> must invoke saveAutoBackup once and NOT re-schedule another timer
+      const firstTimer = scheduledCallbacks.find((c) => !c.cleared)!;
+      firstTimer.cleared = true;
+      firstTimer.fn();
+      assert.equal(backupCalls.length, 1);
+      assert.equal(scheduledCallbacks.filter((c) => !c.cleared).length, 0);
+
+      // 3. Pending backup before destroy/logout must be flushed immediately (never silently dropped)
+      saveTermSnapshotToArchive(plan, [...subjects, { name: 'Química', color: '#A1D0CA' }], 'nord');
+      assert.equal(scheduledCallbacks.filter((c) => !c.cleared).length, 1);
+      flushPendingAutoBackup({ detachUnloadListener: true });
+      assert.equal(backupCalls.length, 2);
+      assert.equal(scheduledCallbacks.filter((c) => !c.cleared).length, 0);
+
+      // 4. Subsequent flush is a no-op
+      flushPendingAutoBackup({ detachUnloadListener: true });
+      assert.equal(backupCalls.length, 2);
+
+      // 5. Exported backup remains valid and importable
+      const exported = exportPortableBackup(subjects, 'mildliner');
+      assert.equal(scheduledCallbacks.filter((c) => !c.cleared).length, 0);
+      const imported = importPortableBackup(JSON.stringify(exported));
+      assert.equal(imported.subjects.length, 1);
+      assert.equal(imported.subjects[0].name, 'Física');
+    } finally {
+      (globalThis as any).localStorage = prevLocal;
+      (globalThis as any).window = prevWin;
+      globalThis.setTimeout = prevSetTimeout;
+      globalThis.clearTimeout = prevClearTimeout;
+    }
   });
 });

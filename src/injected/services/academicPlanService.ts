@@ -188,7 +188,8 @@ export function saveTermSnapshotToArchive(
   plan: AcademicPlanConfig,
   subjects: PlanSubjectConfig[],
   paletteId: string,
-  completedOverride?: boolean
+  completedOverride?: boolean,
+  options?: { scheduleBackup?: boolean }
 ): TermSnapshot {
   const validSubjects = subjects
     .filter((s) => s && typeof s.name === 'string' && s.name.trim().length > 0)
@@ -229,11 +230,46 @@ export function saveTermSnapshotToArchive(
 
   archive[termKey] = snapshot;
   saveTermsArchiveMap(archive);
-  scheduleAutoBackup();
+  if (options?.scheduleBackup !== false) {
+    scheduleAutoBackup();
+  }
   return snapshot;
 }
 
 let autoBackupDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingAutoBackupAccountKey: string | null = null;
+let beforeUnloadFlushHandler: (() => void) | null = null;
+
+function runPendingAutoBackup(): void {
+  if (typeof window === 'undefined') return;
+  const api = (window as any).gcalDesktopAPI;
+  if (!api || typeof api.saveAutoBackup !== 'function') return;
+  const accountKey = pendingAutoBackupAccountKey || getActiveAccountKey();
+  pendingAutoBackupAccountKey = null;
+  try {
+    const backup = exportPortableBackup();
+    api.saveAutoBackup({ jsonContent: JSON.stringify(backup, null, 2), accountKey }).catch(() => {});
+  } catch (_) {}
+}
+
+/**
+ * Flushes any pending debounced auto-backup immediately so destroying/unloading
+ * never drops a legitimate pending backup.
+ */
+export function flushPendingAutoBackup(options?: { detachUnloadListener?: boolean }): void {
+  if (autoBackupDebounceTimer) {
+    clearTimeout(autoBackupDebounceTimer);
+    autoBackupDebounceTimer = null;
+    runPendingAutoBackup();
+  } else {
+    pendingAutoBackupAccountKey = null;
+  }
+
+  if (options?.detachUnloadListener && beforeUnloadFlushHandler && typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+    window.removeEventListener('beforeunload', beforeUnloadFlushHandler);
+    beforeUnloadFlushHandler = null;
+  }
+}
 
 /**
  * Schedules a debounced rotating disk backup via Electron IPC (no-op in pure Node tests).
@@ -243,15 +279,21 @@ export function scheduleAutoBackup(): void {
   const api = (window as any).gcalDesktopAPI;
   if (!api || typeof api.saveAutoBackup !== 'function') return;
 
+  pendingAutoBackupAccountKey = getActiveAccountKey();
+
+  if (!beforeUnloadFlushHandler && typeof window.addEventListener === 'function') {
+    beforeUnloadFlushHandler = () => {
+      flushPendingAutoBackup();
+    };
+    window.addEventListener('beforeunload', beforeUnloadFlushHandler);
+  }
+
   if (autoBackupDebounceTimer) {
     clearTimeout(autoBackupDebounceTimer);
   }
   autoBackupDebounceTimer = setTimeout(() => {
     autoBackupDebounceTimer = null;
-    try {
-      const backup = exportPortableBackup();
-      api.saveAutoBackup({ jsonContent: JSON.stringify(backup, null, 2), accountKey: getActiveAccountKey() }).catch(() => {});
-    } catch (_) {}
+    runPendingAutoBackup();
   }, 2500);
 }
 
@@ -494,8 +536,8 @@ export function exportPortableBackup(
     .filter((s) => s && typeof s.name === 'string' && s.name.trim().length > 0)
     .map((s) => ({ name: s.name.trim(), color: s.color || '#98D5E8' }));
 
-  // Ensure current term is synced into archive
-  saveTermSnapshotToArchive(plan, validSubjects, activePalette);
+  // Ensure current term is synced into archive without re-triggering scheduleAutoBackup recursion
+  saveTermSnapshotToArchive(plan, validSubjects, activePalette, undefined, { scheduleBackup: false });
 
   const currentGrades = collectGradesForSubjects(validSubjects);
   const termsArchive = getTermsArchive();
