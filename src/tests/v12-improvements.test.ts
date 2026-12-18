@@ -29,6 +29,7 @@ import { getIsolatedItem, setIsolatedItem, removeIsolatedItem } from '../injecte
 import { parseAcademicDateString } from '../injected/utils/dateParsers';
 import { sanitizeLogLine, createRotatingFileLogSink } from '../main/fileLogger';
 import { FullEditorNavigation } from '../injected/ui/fullEditorNavigation';
+import { injectGradesStyles, GRADES_STYLES_ID } from '../injected/ui/grades/gradesStyles';
 import {
   saveTermSnapshotToArchive,
   flushPendingAutoBackup,
@@ -712,6 +713,59 @@ describe('27. Cursa v1.2 Improvements Verification Suite', () => {
       (globalThis as any).sessionStorage = prevSession;
       (globalThis as any).document = prevDoc;
       (globalThis as any).window = prevWin;
+    }
+  });
+
+  it('OPT-03: injectGradesStyles avoids rewriting identical CSS but repairs empty or removed style tags', () => {
+    const prevDoc = (globalThis as any).document;
+    let storedStyleEl: any = null;
+    let textContentWrites = 0;
+
+    try {
+      (globalThis as any).document = {
+        head: {
+          appendChild: (el: any) => { storedStyleEl = el; }
+        },
+        getElementById: (id: string) => (storedStyleEl && storedStyleEl.id === id ? storedStyleEl : null),
+        createElement: () => {
+          let _text = '';
+          return {
+            id: '',
+            get textContent() { return _text; },
+            set textContent(v: string) {
+              textContentWrites++;
+              _text = v;
+            }
+          };
+        }
+      };
+
+      // 1. First call creates style tag and writes CSS once
+      injectGradesStyles();
+      assert.ok(storedStyleEl);
+      assert.equal(storedStyleEl.id, GRADES_STYLES_ID);
+      assert.equal(textContentWrites, 1);
+
+      // 2. Subsequent calls with identical content perform zero rewrites
+      injectGradesStyles();
+      injectGradesStyles();
+      injectGradesStyles();
+      assert.equal(textContentWrites, 1);
+
+      // 3. Corrupted/emptied style tag is repaired automatically
+      storedStyleEl.textContent = '';
+      assert.equal(textContentWrites, 2);
+      injectGradesStyles();
+      assert.equal(textContentWrites, 3);
+      assert.ok(storedStyleEl.textContent.length > 10000);
+
+      // 4. Removed style tag (e.g., after re-init) is re-created cleanly
+      storedStyleEl = null;
+      injectGradesStyles();
+      assert.ok(storedStyleEl);
+      assert.equal(textContentWrites, 4);
+    } finally {
+      (globalThis as any).document = prevDoc;
     }
   });
 });
