@@ -1383,4 +1383,41 @@ describe('27. Cursa v1.2 Improvements Verification Suite', () => {
       (globalThis as any).window = prevWin;
     }
   });
+
+  it('OPT-14b: GoogleCalendarAdapter filters out Cursa overlay self-mutations while preserving external calendar mutations', () => {
+    const adapter = GoogleCalendarAdapter.getInstance() as any;
+    const prevInitSync = adapter.initialSyncDone;
+    try {
+      adapter.initialSyncDone = true;
+
+      // Mutation strictly inside #cursa-grades-view-overlay -> ignored
+      const gradesChild: any = {
+        nodeType: 1,
+        closest: (sel: string) => (sel.includes('#cursa-grades-view-overlay') ? gradesChild : null),
+        matches: () => false
+      };
+      assert.equal(
+        adapter.isRelevantCalendarMutation([{ target: gradesChild, addedNodes: [{ nodeType: 1, matches: () => false }], removedNodes: [] }]),
+        false
+      );
+
+      // Mutation adding .custom-academic-container onto a chip -> ignored (self-trigger)
+      const chipEl: any = { nodeType: 1, closest: () => null, matches: () => false };
+      const ownContainer: any = { nodeType: 1, matches: (sel: string) => sel.includes('.custom-academic-container') };
+      assert.equal(
+        adapter.isRelevantCalendarMutation([{ target: chipEl, addedNodes: [ownContainer], removedNodes: [] }]),
+        false
+      );
+
+      // Legitimate Google Calendar mutation adding a new event chip -> MUST be processed
+      const gcalGrid: any = { nodeType: 1, closest: () => null, matches: () => false };
+      const newChip: any = { nodeType: 1, matches: () => false };
+      assert.equal(
+        adapter.isRelevantCalendarMutation([{ target: gcalGrid, addedNodes: [newChip], removedNodes: [] }]),
+        true
+      );
+    } finally {
+      adapter.initialSyncDone = prevInitSync;
+    }
+  });
 });

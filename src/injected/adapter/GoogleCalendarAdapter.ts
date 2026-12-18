@@ -1258,12 +1258,52 @@ export class GoogleCalendarAdapter {
     } catch (_) {}
   }
 
+  private static readonly CURSA_OWN_OVERLAY_SELECTOR =
+    '#cursa-grades-view-overlay, #cursa-grades-chat-modal-overlay, #cursa-onboarding-overlay, #gcal-academic-creator-overlay, #gcal-academic-detail-overlay, #gcal-header-academic-tabs, #cursa-brand-dropdown-menu, #cursa-cal-diag-banner, .custom-academic-container';
+
+  private isRelevantCalendarMutation(mutations: MutationRecord[]): boolean {
+    if (!this.initialSyncDone) return true;
+    const isElementNode = (n: Node | null | undefined): n is Element =>
+      Boolean(n && (n.nodeType === 1 || (typeof Element !== 'undefined' && n instanceof Element)));
+    const isCursaSelfNode = (node: Node): boolean => {
+      if (!isElementNode(node)) return false;
+      if (typeof node.matches === 'function' && node.matches(GoogleCalendarAdapter.CURSA_OWN_OVERLAY_SELECTOR)) {
+        return true;
+      }
+      return false;
+    };
+
+    for (const m of mutations) {
+      const targetEl = isElementNode(m.target) ? m.target : m.target?.parentElement;
+      if (
+        targetEl &&
+        typeof targetEl.closest === 'function' &&
+        targetEl.closest(GoogleCalendarAdapter.CURSA_OWN_OVERLAY_SELECTOR)
+      ) {
+        continue;
+      }
+
+      // If all added/removed nodes in this record are Cursa's own overlays/containers, ignore self-trigger
+      const added = Array.from(m.addedNodes || []);
+      const removed = Array.from(m.removedNodes || []);
+      if (added.length === 0 && removed.length === 0) continue;
+
+      const hasExternalNode =
+        added.some((n) => !isCursaSelfNode(n)) || removed.some((n) => !isCursaSelfNode(n));
+      if (hasExternalNode) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private setupObserver(): void {
     if (this.observer) return;
 
-    this.observer = new MutationObserver(() => {
+    this.observer = new MutationObserver((mutations) => {
       if (this.isSyncing) return;
       if (this.observerDebounceTimer) return;
+      if (!this.isRelevantCalendarMutation(mutations)) return;
       this.observerDebounceTimer = setTimeout(() => {
         this.observerDebounceTimer = null;
         this.tagCalendarRows();
