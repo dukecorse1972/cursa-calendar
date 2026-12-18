@@ -14,13 +14,13 @@
   </p>
 
   <p>
-    <a href="https://github.com/dukecorse1972/cursa-calendar/releases/download/v1.2.1/Cursa-Setup-1.2.1.exe"><img src="https://img.shields.io/badge/Download-Installer_.exe-2563eb?style=for-the-badge&logo=windows&logoColor=white" alt="Download Windows Installer" /></a>
-    <a href="https://github.com/dukecorse1972/cursa-calendar/releases/download/v1.2.1/Cursa-v1.2.1-windows-x64.zip"><img src="https://img.shields.io/badge/Portable-.zip_(x64)-334155?style=for-the-badge&logo=files&logoColor=white" alt="Download Portable ZIP" /></a>
-    <a href="docs/RELEASE_NOTES_v1.2.1.md"><img src="https://img.shields.io/badge/Release-v1.2.1-059669?style=for-the-badge&logo=github&logoColor=white" alt="Release v1.2.1 Notes" /></a>
+    <a href="https://github.com/dukecorse1972/cursa-calendar/releases/download/v1.2.2/Cursa-Setup-1.2.2.exe"><img src="https://img.shields.io/badge/Download-Installer_.exe-2563eb?style=for-the-badge&logo=windows&logoColor=white" alt="Download Windows Installer" /></a>
+    <a href="https://github.com/dukecorse1972/cursa-calendar/releases/download/v1.2.2/Cursa-v1.2.2-windows-x64.zip"><img src="https://img.shields.io/badge/Portable-.zip_(x64)-334155?style=for-the-badge&logo=files&logoColor=white" alt="Download Portable ZIP" /></a>
+    <a href="docs/RELEASE_NOTES_v1.2.2.md"><img src="https://img.shields.io/badge/Release-v1.2.2-059669?style=for-the-badge&logo=github&logoColor=white" alt="Release v1.2.2 Notes" /></a>
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/Version-1.2.1-059669?style=flat-square" alt="Version 1.2.1" />
+    <img src="https://img.shields.io/badge/Version-1.2.2-059669?style=flat-square" alt="Version 1.2.2" />
     <img src="https://img.shields.io/badge/Tests-133%2F133_Passing-22c55e?style=flat-square&logo=node.js&logoColor=white" alt="133 of 133 Tests Passing" />
     <img src="https://img.shields.io/badge/Windows-10_%7C_11_(x64)-0078D4?style=flat-square&logo=windows&logoColor=white" alt="Windows 10 and 11" />
     <img src="https://img.shields.io/badge/Electron_44-TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="Electron 44 and TypeScript" />
@@ -40,7 +40,7 @@
 </div>
 
 <p align="center">
-  <img src="assets/app-showcase.png" width="100%" alt="Cursa v1.2.1 running over Google Calendar with Dark Mode and Badge Pro chips" />
+  <img src="assets/app-showcase.png" width="100%" alt="Cursa v1.2.2 running over Google Calendar with Dark Mode and Badge Pro chips" />
 </p>
 
 ---
@@ -51,7 +51,7 @@
 
 **Cursa** wraps your official Google Calendar in a calm, native Windows academic workstation — zero middleware servers, zero subscriptions, and all your data stays on your machine.
 
-| Daily Workflow | ❌ Before (Google Calendar + Excel + Notion) | ✅ With Cursa v1.2.1 |
+| Daily Workflow | ❌ Before (Google Calendar + Excel + Notion) | ✅ With Cursa v1.2.2 |
 | :--- | :--- | :--- |
 | **Separating classes & exams** | Manually toggling 10 calendars every morning | **0ms focus tabs** via <kbd>1</kbd> Classes · <kbd>2</kbd> Exams & Deadlines · <kbd>3</kbd> All |
 | **Solving required exam scores** | Broken Excel formulas with no cutoff rules | **What-If Simulator** with 3-level cutoffs, caps, bonuses & Undo/Redo |
@@ -144,16 +144,16 @@ Pick from **6 curated study palettes** in one click, fine-tune each subject indi
 
 ## 📥 Download & Install
 
-| Package | Best for | Direct Download (v1.2.1) |
+| Package | Best for | Direct Download (v1.2.2) |
 | :--- | :--- | :--- |
-| **Official Installer (.exe)** | Daily use — installs to `%LOCALAPPDATA%\Programs\Cursa` with no admin/UAC prompts and creates Desktop & Start Menu shortcuts. | [**⬇ Cursa-Setup-1.2.1.exe**](https://github.com/dukecorse1972/cursa-calendar/releases/download/v1.2.1/Cursa-Setup-1.2.1.exe) |
-| **Portable Build (.zip)** | Trying Cursa without registry changes *(session & backups stored locally in `%APPDATA%\cursa-desktop`)*. | [**📦 Cursa-v1.2.1-windows-x64.zip**](https://github.com/dukecorse1972/cursa-calendar/releases/download/v1.2.1/Cursa-v1.2.1-windows-x64.zip) |
+| **Official Installer (.exe)** | Daily use — installs to `%LOCALAPPDATA%\Programs\Cursa` with no admin/UAC prompts and creates Desktop & Start Menu shortcuts. | [**⬇ Cursa-Setup-1.2.2.exe**](https://github.com/dukecorse1972/cursa-calendar/releases/download/v1.2.2/Cursa-Setup-1.2.2.exe) |
+| **Portable Build (.zip)** | Trying Cursa without registry changes *(session & backups stored locally in `%APPDATA%\cursa-desktop`)*. | [**📦 Cursa-v1.2.2-windows-x64.zip**](https://github.com/dukecorse1972/cursa-calendar/releases/download/v1.2.2/Cursa-v1.2.2-windows-x64.zip) |
 
 > [!NOTE]
 > **Windows SmartScreen & SHA-256 Verification**
 > Because Cursa is an independent open-source release without a paid commercial code-signing certificate, Windows SmartScreen may display *"Windows protected your PC — Unknown publisher"* on first launch. You can verify the installer against `SHA256SUMS.txt` (published in every GitHub Release) before clicking **More info → Run anyway**:
 > ```powershell
-> Get-FileHash .\Cursa-Setup-1.2.1.exe -Algorithm SHA256
+> Get-FileHash .\Cursa-Setup-1.2.2.exe -Algorithm SHA256
 > ```
 
 ---
@@ -248,7 +248,7 @@ npm start
 | `npm test` | Runs all **133 automated tests** (27 suites) with Node's native test runner |
 | `npm run lint` | Audits `src/` with ESLint + TypeScript ESLint |
 | `npm run pack` | Builds unpacked portable folder in `release/win-unpacked/` |
-| `npm run dist` | Packages NSIS installer `Cursa-Setup-1.2.1.exe` in `release/` |
+| `npm run dist` | Packages NSIS installer `Cursa-Setup-1.2.2.exe` in `release/` |
 | `npm run shortcut` | Creates or repairs Windows Desktop & Start Menu shortcuts |
 
 > [!IMPORTANT]
@@ -307,5 +307,5 @@ Distributed under the [**MIT License**](LICENSE). Developed by **Dario** ([@duke
 ---
 
 <p align="center">
-  Built for students who prefer calm focus &nbsp;·&nbsp; <a href="docs/RELEASE_NOTES_v1.2.1.md">Changelog v1.2.1</a> &nbsp;·&nbsp; <a href="PRIVACY.md">Privacy</a> &nbsp;·&nbsp; <a href="SECURITY.md">Security</a>
+  Built for students who prefer calm focus &nbsp;·&nbsp; <a href="docs/RELEASE_NOTES_v1.2.2.md">Changelog v1.2.2</a> &nbsp;·&nbsp; <a href="PRIVACY.md">Privacy</a> &nbsp;·&nbsp; <a href="SECURITY.md">Security</a>
 </p>

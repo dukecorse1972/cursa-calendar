@@ -356,10 +356,13 @@ describe('27. Cursa v1.2 Improvements Verification Suite', () => {
 
   it('P1 [SEC-008]: updateChecker semver comparison and trusted release URL validation', () => {
     assert.equal(isNewerVersion('v1.2.1', '1.2.0'), true);
+    assert.equal(isNewerVersion('v1.2.2', '1.2.1'), true);
+    assert.equal(isNewerVersion('v1.2.2', '1.2.2'), false);
     assert.equal(isNewerVersion('v2.0.0', '1.9.9'), true);
     assert.equal(isNewerVersion('v1.2.0', '1.2.0'), false);
     assert.equal(isNewerVersion('v1.1.9', '1.2.0'), false);
     assert.equal(isTrustedReleaseUrl('https://github.com/dukecorse1972/cursa-calendar/releases/tag/v1.2.1'), true);
+    assert.equal(isTrustedReleaseUrl('https://github.com/dukecorse1972/cursa-calendar/releases/tag/v1.2.2'), true);
     assert.equal(isTrustedReleaseUrl('https://evil.example.com/cursa/releases/tag/v1.2.1'), false);
   });
 

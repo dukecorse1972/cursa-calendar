@@ -14,13 +14,13 @@
   </p>
 
   <p>
-    <a href="https://github.com/dukecorse1972/cursa-calendar/releases/download/v1.2.1/Cursa-Setup-1.2.1.exe"><img src="https://img.shields.io/badge/Descargar-Instalador_.exe-2563eb?style=for-the-badge&logo=windows&logoColor=white" alt="Descargar Instalador Windows" /></a>
-    <a href="https://github.com/dukecorse1972/cursa-calendar/releases/download/v1.2.1/Cursa-v1.2.1-windows-x64.zip"><img src="https://img.shields.io/badge/Portable-.zip_(x64)-334155?style=for-the-badge&logo=files&logoColor=white" alt="Descargar Portable ZIP" /></a>
-    <a href="docs/RELEASE_NOTES_v1.2.1.md"><img src="https://img.shields.io/badge/Release-v1.2.1-059669?style=for-the-badge&logo=github&logoColor=white" alt="Notas de Versión v1.2.1" /></a>
+    <a href="https://github.com/dukecorse1972/cursa-calendar/releases/download/v1.2.2/Cursa-Setup-1.2.2.exe"><img src="https://img.shields.io/badge/Descargar-Instalador_.exe-2563eb?style=for-the-badge&logo=windows&logoColor=white" alt="Descargar Instalador Windows" /></a>
+    <a href="https://github.com/dukecorse1972/cursa-calendar/releases/download/v1.2.2/Cursa-v1.2.2-windows-x64.zip"><img src="https://img.shields.io/badge/Portable-.zip_(x64)-334155?style=for-the-badge&logo=files&logoColor=white" alt="Descargar Portable ZIP" /></a>
+    <a href="docs/RELEASE_NOTES_v1.2.2.md"><img src="https://img.shields.io/badge/Release-v1.2.2-059669?style=for-the-badge&logo=github&logoColor=white" alt="Notas de Versión v1.2.2" /></a>
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/Versi%C3%B3n-1.2.1-059669?style=flat-square" alt="Versión 1.2.1" />
+    <img src="https://img.shields.io/badge/Versi%C3%B3n-1.2.2-059669?style=flat-square" alt="Versión 1.2.2" />
     <img src="https://img.shields.io/badge/Tests-133%2F133_Passing-22c55e?style=flat-square&logo=node.js&logoColor=white" alt="133 de 133 Tests pasando" />
     <img src="https://img.shields.io/badge/Windows-10_%7C_11_(x64)-0078D4?style=flat-square&logo=windows&logoColor=white" alt="Windows 10 y 11" />
     <img src="https://img.shields.io/badge/Electron_44-TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="Electron 44 y TypeScript" />
@@ -40,7 +40,7 @@
 </div>
 
 <p align="center">
-  <img src="assets/app-showcase.png" width="100%" alt="Captura real de Cursa v1.2.1 sobre Google Calendar con modo oscuro y chips Badge Pro" />
+  <img src="assets/app-showcase.png" width="100%" alt="Captura real de Cursa v1.2.2 sobre Google Calendar con modo oscuro y chips Badge Pro" />
 </p>
 
 ---
@@ -51,7 +51,7 @@
 
 **Cursa** envuelve tu Google Calendar oficial en una estación de trabajo académica nativa para Windows: sin servidores intermedios, sin suscripciones y con tus datos siempre en tu ordenador.
 
-| Flujo habitual | ❌ Antes (Google Calendar + Excel + Notion) | ✅ Con Cursa v1.2.1 |
+| Flujo habitual | ❌ Antes (Google Calendar + Excel + Notion) | ✅ Con Cursa v1.2.2 |
 | :--- | :--- | :--- |
 | **Separar clases y exámenes** | Activar y desactivar 10 calendarios a mano cada día | Pestañas **0ms** con teclas <kbd>1</kbd> Clases · <kbd>2</kbd> Entregas · <kbd>3</kbd> Todo |
 | **Calcular qué nota necesitas** | Fórmulas rotas en Excel sin notas de corte ni topes | **Simulador What-If** con cortes en 3 niveles, bonos, topes y Undo/Redo |
@@ -144,16 +144,16 @@ Elige entre **6 paletas curadas** de papelería universitaria en un clic, ajusta
 
 ## 📥 Descarga e Instalación
 
-| Formato | Recomendado para | Descarga directa (v1.2.1) |
+| Formato | Recomendado para | Descarga directa (v1.2.2) |
 | :--- | :--- | :--- |
-| **Instalador Oficial (.exe)** | Uso diario — instala en `%LOCALAPPDATA%\Programs\Cursa` sin permisos de administrador ni UAC y crea accesos directos en Escritorio y Menú Inicio. | [**⬇ Cursa-Setup-1.2.1.exe**](https://github.com/dukecorse1972/cursa-calendar/releases/download/v1.2.1/Cursa-Setup-1.2.1.exe) |
-| **Versión Portable (.zip)** | Probar sin instalar ni tocar el registro de Windows *(los datos y backups se guardan en `%APPDATA%\cursa-desktop`)*. | [**📦 Cursa-v1.2.1-windows-x64.zip**](https://github.com/dukecorse1972/cursa-calendar/releases/download/v1.2.1/Cursa-v1.2.1-windows-x64.zip) |
+| **Instalador Oficial (.exe)** | Uso diario — instala en `%LOCALAPPDATA%\Programs\Cursa` sin permisos de administrador ni UAC y crea accesos directos en Escritorio y Menú Inicio. | [**⬇ Cursa-Setup-1.2.2.exe**](https://github.com/dukecorse1972/cursa-calendar/releases/download/v1.2.2/Cursa-Setup-1.2.2.exe) |
+| **Versión Portable (.zip)** | Probar sin instalar ni tocar el registro de Windows *(los datos y backups se guardan en `%APPDATA%\cursa-desktop`)*. | [**📦 Cursa-v1.2.2-windows-x64.zip**](https://github.com/dukecorse1972/cursa-calendar/releases/download/v1.2.2/Cursa-v1.2.2-windows-x64.zip) |
 
 > [!NOTE]
 > **Nota sobre Windows SmartScreen y verificación SHA-256**
 > Cursa es software libre de código abierto sin certificado comercial de firma de pago, por lo que Windows SmartScreen puede mostrar *"Windows protegió su PC — Editor desconocido"* la primera vez. Puedes verificar la integridad del ejecutable contra `SHA256SUMS.txt` (publicado en cada GitHub Release) antes de pulsar **Más información → Ejecutar de todas formas**:
 > ```powershell
-> Get-FileHash .\Cursa-Setup-1.2.1.exe -Algorithm SHA256
+> Get-FileHash .\Cursa-Setup-1.2.2.exe -Algorithm SHA256
 > ```
 
 ---
@@ -248,7 +248,7 @@ npm start
 | `npm test` | Ejecuta las **133 pruebas automatizadas** (27 suites) con el runner nativo de Node.js |
 | `npm run lint` | Audita `src/` con ESLint + TypeScript ESLint |
 | `npm run pack` | Genera la carpeta portable en `release/win-unpacked/` |
-| `npm run dist` | Genera el instalador NSIS `Cursa-Setup-1.2.1.exe` en `release/` |
+| `npm run dist` | Genera el instalador NSIS `Cursa-Setup-1.2.2.exe` en `release/` |
 | `npm run shortcut` | Crea o repara los accesos directos en Windows |
 
 > [!IMPORTANT]
@@ -307,5 +307,5 @@ Distribuido bajo la [**Licencia MIT**](LICENSE). Desarrollado por **Dario** ([@d
 ---
 
 <p align="center">
-  Hecho para estudiantes que prefieren estudiar en calma &nbsp;·&nbsp; <a href="docs/RELEASE_NOTES_v1.2.1.md">Changelog v1.2.1</a> &nbsp;·&nbsp; <a href="PRIVACY.md">Privacidad</a> &nbsp;·&nbsp; <a href="SECURITY.md">Seguridad</a>
+  Hecho para estudiantes que prefieren estudiar en calma &nbsp;·&nbsp; <a href="docs/RELEASE_NOTES_v1.2.2.md">Changelog v1.2.2</a> &nbsp;·&nbsp; <a href="PRIVACY.md">Privacidad</a> &nbsp;·&nbsp; <a href="SECURITY.md">Seguridad</a>
 </p>
