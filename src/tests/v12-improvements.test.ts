@@ -40,6 +40,9 @@ import { injectGradesStyles, GRADES_STYLES_ID } from '../injected/ui/grades/grad
 import { GradesChatModal } from '../injected/ui/grades/gradesChatModal';
 import { OnboardingModal } from '../injected/ui/onboardingModal';
 import { CalendarPickerMode } from '../injected/ui/grades/calendarPickerMode';
+import { ThemeManager } from '../injected/theme/ThemeManager';
+import { AcademicPanel } from '../injected/ui/panel';
+import { GradesSimulatorView } from '../injected/ui/grades/gradesSimulatorView';
 import { setupFocusTrap } from '../injected/utils/dom';
 import {
   saveTermSnapshotToArchive,
@@ -1418,6 +1421,175 @@ describe('27. Cursa v1.2 Improvements Verification Suite', () => {
       );
     } finally {
       adapter.initialSyncDone = prevInitSync;
+    }
+  });
+
+  it('DEFECT-1: ThemeManager.applyCssVariables drains own style mutations via takeRecords without dropping external theme mutations', () => {
+    const prevDoc = (globalThis as any).document;
+    const prevWin = (globalThis as any).window;
+    let takeRecordsCalls = 0;
+    let queuedRecords: any[] = [];
+    let isDarkClass = false;
+
+    try {
+      const attrs = new Map<string, string>();
+      const rootEl: any = {
+        style: { setProperty: () => {} },
+        getAttribute: (k: string) => attrs.get(k) ?? null,
+        setAttribute: (k: string, v: string) => attrs.set(k, v),
+        classList: { contains: (c: string) => c === 'dark' && isDarkClass }
+      };
+      (globalThis as any).document = {
+        documentElement: rootEl,
+        body: { classList: { contains: () => false } },
+        head: null,
+        getElementById: () => null
+      };
+      (globalThis as any).window = {
+        getComputedStyle: () => ({ backgroundColor: 'rgb(255, 255, 255)' }),
+        matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} })
+      };
+
+      const tm = ThemeManager.getInstance() as any;
+      tm.preference = 'AUTO';
+      tm.currentMode = 'LIGHT';
+      tm.observer = {
+        takeRecords: () => {
+          takeRecordsCalls++;
+          const out = queuedRecords;
+          queuedRecords = [];
+          return out;
+        },
+        disconnect: () => {}
+      };
+
+      // Case 1: Only self root.style mutation queued -> drained cleanly, stays LIGHT
+      queuedRecords = [{ target: rootEl, attributeName: 'style' }];
+      tm.applyCssVariables();
+      assert.equal(takeRecordsCalls, 1);
+      assert.equal(tm.getTheme(), 'LIGHT');
+
+      // Case 2: Legitimate external 'class' mutation queued alongside root.style -> NOT dropped, switches to DARK
+      isDarkClass = true;
+      queuedRecords = [
+        { target: rootEl, attributeName: 'style' },
+        { target: rootEl, attributeName: 'class' }
+      ];
+      tm.applyCssVariables();
+      assert.equal(tm.getTheme(), 'DARK');
+      tm.destroy();
+    } finally {
+      (globalThis as any).document = prevDoc;
+      (globalThis as any).window = prevWin;
+    }
+  });
+
+  it('DEFECT-2: ensure-academic-calendars-background wraps about:blank reset in try/catch and discards broken bgWindow', () => {
+    const windowSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'main', 'window.ts'), 'utf8');
+    const handlerIdx = windowSrc.indexOf("ipcMain.handle('ensure-academic-calendars-background'");
+    assert.ok(handlerIdx > 0);
+    const slice = windowSrc.slice(handlerIdx, handlerIdx + 2600);
+    const tryIdx = slice.indexOf('try {');
+    const blankIdx = slice.indexOf("await bgWindow.loadURL('about:blank')");
+    const catchIdx = slice.indexOf('} catch (err: any) {');
+    assert.ok(tryIdx > 0 && blankIdx > tryIdx && blankIdx < catchIdx, 'about:blank reset must be inside per-calendar try/catch');
+    assert.ok(slice.includes('bgWindow = null;'), 'broken bgWindow must be discarded and nulled in catch');
+  });
+
+  it('DEFECT-3: AcademicPanel observer detects menuitem insertions inside an existing [role="menu"] container', () => {
+    const prevDoc = (globalThis as any).document;
+    const prevMO = (globalThis as any).MutationObserver;
+    const prevEl = (globalThis as any).Element;
+    let capturedCallback: ((mutations: any[]) => void) | null = null;
+    let injectCalls = 0;
+
+    try {
+      class MockElement {}
+      (globalThis as any).Element = MockElement;
+      (globalThis as any).MutationObserver = class {
+        constructor(cb: (m: any[]) => void) { capturedCallback = cb; }
+        observe() {}
+        disconnect() {}
+      };
+      (globalThis as any).document = { body: {}, getElementById: () => null };
+
+      const panel = AcademicPanel.getInstance() as any;
+      panel.headerTabsContainer = { isConnected: true };
+      panel.observer = null;
+      panel.observerDebounceTimer = null;
+      const origInject = panel.injectSettingsMenuItemIfMenuOpen;
+      const origMount = panel.mountInTopHeader;
+      panel.mountInTopHeader = () => true;
+      panel.injectSettingsMenuItemIfMenuOpen = () => { injectCalls++; return true; };
+
+      panel.setupObservation();
+      assert.ok(capturedCallback);
+
+      const existingMenuEl: any = Object.assign(new MockElement(), {
+        nodeType: 1,
+        closest: (sel: string) => (sel.includes('[role="menu"]') ? existingMenuEl : null)
+      });
+      const addedMenuItem: any = Object.assign(new MockElement(), { nodeType: 1, matches: () => false, querySelector: () => null });
+      // Simulate MutationObserver when Google Calendar populates an already-mounted [role="menu"]
+      (capturedCallback as any)([{ target: existingMenuEl, addedNodes: [addedMenuItem], removedNodes: [] }]);
+      assert.ok(panel.observerDebounceTimer !== null, 'Observer must schedule injection for existing menu population');
+
+      clearTimeout(panel.observerDebounceTimer);
+      panel.observerDebounceTimer = null;
+      panel.injectSettingsMenuItemIfMenuOpen = origInject;
+      panel.mountInTopHeader = origMount;
+      panel.destroy();
+      assert.equal(injectCalls, 0);
+    } finally {
+      (globalThis as any).document = prevDoc;
+      (globalThis as any).MutationObserver = prevMO;
+      (globalThis as any).Element = prevEl;
+    }
+  });
+
+  it('DEFECT-4: GradesSimulatorView.updateScenarioReadoutOnly keeps badge.title synchronized with badge.textContent', () => {
+    const view = GradesSimulatorView.getInstance() as any;
+    const prevContainer = view.containerEl;
+    const prevFallback = view.fallbackSimScore;
+
+    try {
+      const badge: any = { className: '', textContent: '', title: 'Stale Tooltip' };
+      const gradeVal: any = { textContent: '' };
+      const scoreVal: any = { textContent: '' };
+      const inlineProj: any = { textContent: '', style: { color: '' } };
+      const thermoProj: any = { style: { left: '', width: '' } };
+      const gradeBox: any = { style: { color: '' } };
+
+      const map: Record<string, any> = {
+        '#cursa-sim-status-badge': badge,
+        '#cursa-sim-final-grade-val': gradeVal,
+        '#cursa-sim-score-val': scoreVal,
+        '#cursa-cockpit-inline-proj': inlineProj,
+        '#cursa-thermo-proj-bar': thermoProj,
+        '#cursa-sim-final-grade-box': gradeBox
+      };
+      view.containerEl = { querySelector: (sel: string) => map[sel] || null };
+      view.fallbackSimScore = 3.5;
+
+      view.updateScenarioReadoutOnly(
+        { accumulatedPoints: 2.0 },
+        { finalGrade: 4.2, isCutoffFailed: true, failedBlockCutoff: 'Bloque Teoría' }
+      );
+      assert.equal(badge.textContent, 'Corte: Bloque Teoría');
+      assert.equal(badge.title, 'Corte: Bloque Teoría');
+      assert.equal(gradeVal.textContent, '4.20');
+      assert.equal(inlineProj.textContent, '4.20');
+
+      view.fallbackSimScore = 9.5;
+      view.updateScenarioReadoutOnly(
+        { accumulatedPoints: 5.0 },
+        { finalGrade: 9.2, isCutoffFailed: false, failedBlockCutoff: null }
+      );
+      assert.equal(badge.textContent, 'Sobresaliente');
+      assert.equal(badge.title, 'Sobresaliente');
+    } finally {
+      view.containerEl = prevContainer;
+      view.fallbackSimScore = prevFallback;
     }
   });
 });

@@ -1482,6 +1482,7 @@ export class GradesSimulatorView {
     if (badge) {
       badge.className = `cg-pill ${cls}`;
       badge.textContent = label;
+      badge.title = label;
     }
     if (gradeBox) gradeBox.style.color = color;
   }

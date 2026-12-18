@@ -563,6 +563,15 @@ export class AcademicPanel {
             if (targetEl && typeof targetEl.closest === 'function' && targetEl.closest(CURSA_SELF_CONTAINERS)) {
               continue;
             }
+            if (
+              m.addedNodes.length > 0 &&
+              targetEl &&
+              typeof targetEl.closest === 'function' &&
+              targetEl.closest('[role="menu"], .JPdR6b, .goog-menu')
+            ) {
+              hasRelevantMutation = true;
+              break;
+            }
             for (const node of Array.from(m.addedNodes)) {
               if (node instanceof Element) {
                 if (

@@ -186,7 +186,18 @@ export class ThemeManager {
       }
       this.syncCalendarThemeStyles();
     } finally {
+      const queuedRecords = typeof this.observer?.takeRecords === 'function' ? this.observer.takeRecords() : [];
       this.isApplyingVariables = false;
+      // Preserve any legitimate external theme mutation queued alongside our own root.style writes
+      const hasExternalMutation = queuedRecords.some(
+        (r) => !(r.target === document.documentElement && r.attributeName === 'style')
+      );
+      if (hasExternalMutation && this.preference === 'AUTO') {
+        const detected = this.detectCurrentTheme();
+        if (detected !== this.currentMode) {
+          this.setTheme(detected);
+        }
+      }
     }
   }
 

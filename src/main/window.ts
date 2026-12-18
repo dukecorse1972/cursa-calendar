@@ -422,20 +422,24 @@ function setupBackgroundEventCreation(customSession: Session): void {
             continue;
           }
 
-          if (!bgWindow || bgWindow.isDestroyed()) {
-            bgWindow = createBackgroundAutomationWindow(customSession, 1024, 768);
-          } else {
-            // Reset document state between calendar creations so no stale form state carries over
-            await bgWindow.loadURL('about:blank');
-          }
-
           try {
+            if (!bgWindow || bgWindow.isDestroyed()) {
+              bgWindow = createBackgroundAutomationWindow(customSession, 1024, 768);
+            } else {
+              // Reset document state between calendar creations so no stale form state carries over
+              await bgWindow.loadURL('about:blank');
+            }
             await bgWindow.loadURL(`https://calendar.google.com/calendar/u/${accountIndex}/r/settings/createcalendar`);
             await bgWindow.webContents.executeJavaScript(buildCreateCalendarScript(calName));
             created.push(calName);
           } catch (err: any) {
             logger.warn('EnsureAcademicCalendars', `Failed to create calendar "${calName}": ${err.message}`);
             failed.push(calName);
+            // Discard broken/aborted window so subsequent calendars start from a clean BrowserWindow
+            if (bgWindow && !bgWindow.isDestroyed()) {
+              bgWindow.destroy();
+            }
+            bgWindow = null;
           }
         }
       } finally {
