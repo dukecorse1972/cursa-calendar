@@ -1031,4 +1031,68 @@ describe('27. Cursa v1.2 Improvements Verification Suite', () => {
       assert.deepStrictEqual(simOpt, simBase);
     }
   });
+
+  it('OPT-11a: createAcademicEvent preserves DeletedEventRecord[] format and cloudConfirmed metadata for other deleted events', async () => {
+    const store = new Map<string, string>();
+    const prevLocal = (globalThis as any).localStorage;
+    const prevWin = (globalThis as any).window;
+    const prevDoc = (globalThis as any).document;
+
+    try {
+      (globalThis as any).localStorage = {
+        getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+        setItem: (k: string, v: string) => store.set(k, String(v)),
+        removeItem: (k: string) => store.delete(k),
+        clear: () => store.clear(),
+        key: (i: number) => Array.from(store.keys())[i] ?? null,
+        get length() { return store.size; }
+      };
+      (globalThis as any).document = {
+        head: { appendChild: () => {} },
+        body: { setAttribute: () => {} },
+        getElementById: () => null,
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        createElement: () => ({ id: '', textContent: '' })
+      };
+      (globalThis as any).window = {
+        location: { pathname: '/calendar/u/0/r' },
+        gcalDesktopAPI: {
+          createAcademicEventBackground: async () => ({ success: true, usedPrimaryFallback: false })
+        }
+      };
+
+      const adapter = GoogleCalendarAdapter.getInstance() as any;
+      adapter.deletedEventIds.clear();
+      adapter.deletedEventRecords.clear();
+      adapter.deletedEventIds.add('ev_other_keep');
+      adapter.deletedEventRecords.set('ev_other_keep', { id: 'ev_other_keep', deletedAt: 123456, cloudConfirmed: true });
+      adapter.deletedEventIds.add('ev_parcial_match');
+      adapter.deletedEventRecords.set('ev_parcial_match', { id: 'ev_parcial_match', deletedAt: 123457, cloudConfirmed: false });
+
+      const ok = await adapter.createAcademicEvent({
+        type: 'EXAMEN',
+        subject: 'Física',
+        title: 'parcial_match',
+        date: '2026-12-20',
+        startTime: '10:00',
+        endTime: '12:00'
+      });
+      assert.equal(ok, true);
+      assert.equal(adapter.deletedEventIds.has('ev_parcial_match'), false);
+      assert.equal(adapter.deletedEventRecords.has('ev_parcial_match'), false);
+      assert.equal(adapter.deletedEventIds.has('ev_other_keep'), true);
+
+      const persistedRaw = getIsolatedItem('gcal_deleted_events');
+      assert.ok(persistedRaw);
+      const persisted = JSON.parse(persistedRaw!);
+      assert.equal(Array.isArray(persisted), true);
+      assert.equal(persisted.length, 1);
+      assert.deepStrictEqual(persisted[0], { id: 'ev_other_keep', deletedAt: 123456, cloudConfirmed: true });
+    } finally {
+      (globalThis as any).localStorage = prevLocal;
+      (globalThis as any).window = prevWin;
+      (globalThis as any).document = prevDoc;
+    }
+  });
 });

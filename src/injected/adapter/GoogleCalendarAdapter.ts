@@ -732,13 +732,12 @@ export class GoogleCalendarAdapter {
           this.deletedEventIds.forEach((id) => {
             if (id.toLowerCase().includes(cleanTitle)) {
               this.deletedEventIds.delete(id);
+              this.deletedEventRecords.delete(id);
               removed = true;
             }
           });
           if (removed) {
-            try {
-              setIsolatedItem('gcal_deleted_events', JSON.stringify(Array.from(this.deletedEventIds)));
-            } catch (_) {}
+            this.persistDeletedEvents();
             this.applyDeletedEventsCss();
           }
         }
@@ -1047,8 +1046,10 @@ export class GoogleCalendarAdapter {
       this.deletedEventRecords.set(cleanId, { id: cleanId, deletedAt: now, cloudConfirmed: false });
     }
     const fullId = eventId.trim();
-    this.deletedEventIds.add(fullId);
-    this.deletedEventRecords.set(fullId, { id: fullId, deletedAt: now, cloudConfirmed: false });
+    if (fullId && fullId !== cleanId) {
+      this.deletedEventIds.add(fullId);
+      this.deletedEventRecords.set(fullId, { id: fullId, deletedAt: now, cloudConfirmed: false });
+    }
 
     this.persistDeletedEvents();
 
