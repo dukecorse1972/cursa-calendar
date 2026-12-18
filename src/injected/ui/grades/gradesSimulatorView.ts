@@ -59,6 +59,9 @@ export class GradesSimulatorView {
   private undoStacks: Map<string, SubjectGradesConfig[]> = new Map();
   private redoStacks: Map<string, SubjectGradesConfig[]> = new Map();
   private undoKeydownHandler: ((e: KeyboardEvent) => void) | null = null;
+  private lastCutoffsHtml: string | null = null;
+  private lastSubtitleHtml: string | null = null;
+  private lastFooterHtml: string | null = null;
 
   public static getInstance(): GradesSimulatorView {
     if (!GradesSimulatorView.instance) {
@@ -188,6 +191,9 @@ export class GradesSimulatorView {
     }
 
     const themeMode = ThemeManager.getInstance().getTheme().toLowerCase();
+    this.lastCutoffsHtml = null;
+    this.lastSubtitleHtml = null;
+    this.lastFooterHtml = null;
 
     safeSetInnerHTML(
       this.containerEl,
@@ -1266,11 +1272,38 @@ export class GradesSimulatorView {
    * Surgical live update of KPI cards, cutoffs strip, header subtitle, and weight footer
    * WITHOUT destroying the active input or losing keyboard focus!
    */
-  private updateLiveMetricsInPlace(): void {
+  private updateLiveMetricsInPlace(mode: 'full' | 'slider' | 'preset' = 'full'): void {
     if (!this.containerEl || !this.currentConfig) return;
     const config = this.currentConfig;
     const acc = calculateAccumulatedScore(config.items, config.blockRules);
     const groups = groupGradeItems(config.items, config.blockCutoffs, config.blockRules);
+    const simResult = calculateScenarioSimulation(
+      config.items,
+      this.simulatedGrades,
+      this.fallbackSimScore,
+      config.minFinalGradeRequired,
+      config.blockCutoffs,
+      config.blockRules,
+      groups
+    );
+
+    if (mode === 'slider' || mode === 'preset') {
+      this.updateScenarioReadoutOnly(acc, simResult);
+      if (mode === 'preset') {
+        const slider = this.containerEl.querySelector('#cursa-sim-slider') as HTMLInputElement | null;
+        if (slider) slider.value = String(this.fallbackSimScore);
+      }
+      const cutoffsContainer = this.containerEl.querySelector('#cg-cutoffs-strip-container') as HTMLElement | null;
+      if (cutoffsContainer) {
+        const nextCutoffsHtml = this.renderCutoffsStrip(simResult.cutoffDiagnostics);
+        if (nextCutoffsHtml !== this.lastCutoffsHtml) {
+          this.lastCutoffsHtml = nextCutoffsHtml;
+          safeSetInnerHTML(cutoffsContainer, nextCutoffsHtml);
+        }
+      }
+      return;
+    }
+
     const cutoffDiagnostics = evaluateCutoffs(
       config.items,
       config.minFinalGradeRequired,
@@ -1291,15 +1324,6 @@ export class GradesSimulatorView {
       config.blockCutoffs,
       config.blockRules,
       precomputed
-    );
-    const simResult = calculateScenarioSimulation(
-      config.items,
-      this.simulatedGrades,
-      this.fallbackSimScore,
-      config.minFinalGradeRequired,
-      config.blockCutoffs,
-      config.blockRules,
-      groups
     );
     const isSum100 = Math.abs(acc.totalWeight - 100) < 0.05;
 
@@ -1335,33 +1359,39 @@ export class GradesSimulatorView {
       }
     }
 
-    // Update cutoffs strip
+    // Update cutoffs strip only if HTML changed
     const cutoffsContainer = this.containerEl.querySelector('#cg-cutoffs-strip-container') as HTMLElement | null;
     if (cutoffsContainer) {
-      safeSetInnerHTML(cutoffsContainer, this.renderCutoffsStrip(simResult.cutoffDiagnostics));
+      const nextCutoffsHtml = this.renderCutoffsStrip(simResult.cutoffDiagnostics);
+      if (nextCutoffsHtml !== this.lastCutoffsHtml) {
+        this.lastCutoffsHtml = nextCutoffsHtml;
+        safeSetInnerHTML(cutoffsContainer, nextCutoffsHtml);
+      }
     }
 
-    // Update header subtitle
+    // Update header subtitle only if HTML changed
     const subEl = this.containerEl.querySelector('#cg-header-subtitle') as HTMLElement | null;
     if (subEl) {
-      safeSetInnerHTML(
-        subEl,
-        `<span><strong>${acc.accumulatedPoints.toFixed(2)}</strong> pts asegurados</span>
+      const nextSubHtml = `<span><strong>${acc.accumulatedPoints.toFixed(2)}</strong> pts asegurados</span>
          <span>·</span>
          <span>Media actual: <strong>${acc.currentAverage !== null ? acc.currentAverage.toFixed(2) : '—'}</strong> (${acc.gradedWeight}% evaluado)</span>
          <span>·</span>
-         <span>Máx. posible: <strong>${acc.maxPossibleGrade.toFixed(2)}</strong></span>`
-      );
+         <span>Máx. posible: <strong>${acc.maxPossibleGrade.toFixed(2)}</strong></span>`;
+      if (nextSubHtml !== this.lastSubtitleHtml) {
+        this.lastSubtitleHtml = nextSubHtml;
+        safeSetInnerHTML(subEl, nextSubHtml);
+      }
     }
 
-    // Update weight footer
+    // Update weight footer only if HTML changed
     const footerContainer = this.containerEl.querySelector('#cg-weight-footer-container') as HTMLElement | null;
     if (footerContainer) {
-      safeSetInnerHTML(
-        footerContainer,
-        this.renderWeightFooter(acc.totalWeight, isSum100, config.items.length, groups.length)
-      );
-      this.bindNormalizeButton();
+      const nextFooterHtml = this.renderWeightFooter(acc.totalWeight, isSum100, config.items.length, groups.length);
+      if (nextFooterHtml !== this.lastFooterHtml) {
+        this.lastFooterHtml = nextFooterHtml;
+        safeSetInnerHTML(footerContainer, nextFooterHtml);
+        this.bindNormalizeButton();
+      }
     }
 
     // Update contribution cells & live bonus lock/unlock badges in-place
@@ -1471,7 +1501,7 @@ export class GradesSimulatorView {
         const val = parseFloat(cell.getAttribute('data-sim-value') || '');
         if (!isNaN(val)) {
           this.fallbackSimScore = Math.min(10, Math.max(0, Math.round(val * 10) / 10));
-          this.updateLiveMetricsInPlace();
+          this.updateLiveMetricsInPlace('preset');
         }
       });
     });
@@ -1481,7 +1511,7 @@ export class GradesSimulatorView {
     const slider = this.containerEl?.querySelector('#cursa-sim-slider') as HTMLInputElement | null;
     slider?.addEventListener('input', () => {
       this.fallbackSimScore = parseFloat(slider.value);
-      this.updateLiveMetricsInPlace();
+      this.updateLiveMetricsInPlace('slider');
     });
 
     this.containerEl?.querySelectorAll<HTMLButtonElement>('.cursa-sim-preset-btn').forEach((btn) => {
@@ -1489,7 +1519,7 @@ export class GradesSimulatorView {
         const val = parseFloat(btn.getAttribute('data-preset') || '');
         if (!isNaN(val)) {
           this.fallbackSimScore = Math.min(10, Math.max(0, Math.round(val * 10) / 10));
-          this.updateLiveMetricsInPlace();
+          this.updateLiveMetricsInPlace('preset');
         }
       });
     });
