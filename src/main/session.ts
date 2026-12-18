@@ -24,25 +24,40 @@ export function setupSession(): Session {
     callback({ requestHeaders });
   });
 
-  // Strip CSP Trusted Types requirements so injected UI components can mount cleanly
-  ses.webRequest.onHeadersReceived((details, callback) => {
-    const responseHeaders = { ...details.responseHeaders };
+  // Strip CSP Trusted Types requirements only on Google Calendar documents so injected UI mounts cleanly
+  ses.webRequest.onHeadersReceived(
+    {
+      urls: ['https://calendar.google.com/*'],
+      types: ['mainFrame', 'subFrame']
+    },
+    (details, callback) => {
+      const origHeaders = details.responseHeaders;
+      if (!origHeaders) {
+        callback({ cancel: false });
+        return;
+      }
 
-    for (const key of Object.keys(responseHeaders)) {
-      if (
-        key.toLowerCase() === 'content-security-policy' ||
-        key.toLowerCase() === 'content-security-policy-report-only'
-      ) {
+      const cspKeys = Object.keys(origHeaders).filter((key) => {
+        const lower = key.toLowerCase();
+        return lower === 'content-security-policy' || lower === 'content-security-policy-report-only';
+      });
+      if (cspKeys.length === 0) {
+        callback({ cancel: false });
+        return;
+      }
+
+      const responseHeaders = { ...origHeaders };
+      for (const key of cspKeys) {
         responseHeaders[key] = (responseHeaders[key] || []).map((policy) =>
           policy
             .replace(/require-trusted-types-for\s+'script';?/gi, '')
             .replace(/trusted-types[^;]+;?/gi, '')
         );
       }
-    }
 
-    callback({ responseHeaders });
-  });
+      callback({ responseHeaders });
+    }
+  );
 
   // Handle permission requests securely (grant notifications & microphone only for calendar.google.com, deny all else)
   ses.setPermissionRequestHandler((webContents, permission, callback) => {
