@@ -426,4 +426,57 @@ describe('27. Cursa v1.2 Improvements Verification Suite', () => {
       globalThis.clearTimeout = prevClearTimeout;
     }
   });
+
+  it('OPT-01b: backup fingerprint ignores volatile savedAt but detects any meaningful data change', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cursa-opt01b-'));
+    try {
+      const base = {
+        schema: 'cursa-portable-backup',
+        version: '1.1.2',
+        exportedAt: '2026-12-18T10:00:00.000Z',
+        activePalette: 'mildliner',
+        termsArchive: {
+          'Y1-P1': {
+            termKey: 'Y1-P1',
+            year: 1,
+            period: 1,
+            label: '1º - C1',
+            paletteId: 'mildliner',
+            subjects: [{ name: 'Álgebra', color: '#98D5E8' }],
+            grades: { 'Álgebra': { subjectName: 'Álgebra', credits: 6, items: [{ id: '1', name: 'Final', weight: 100, grade: 7.5 }] } },
+            completed: false,
+            savedAt: 1000
+          }
+        }
+      };
+
+      const r1 = saveRotatingAutoBackup(tmpDir, JSON.stringify(base), '2026-12-18');
+      assert.equal(r1.saved, true);
+      assert.equal(r1.skippedDuplicate, false);
+
+      // Only volatile timestamps change -> must deduplicate
+      const sameDataNewTimestamps = JSON.parse(JSON.stringify(base));
+      sameDataNewTimestamps.exportedAt = '2026-12-18T10:05:00.000Z';
+      sameDataNewTimestamps.termsArchive['Y1-P1'].savedAt = 999999;
+      const r2 = saveRotatingAutoBackup(tmpDir, JSON.stringify(sameDataNewTimestamps), '2026-12-18');
+      assert.equal(r2.saved, false);
+      assert.equal(r2.skippedDuplicate, true);
+
+      // Changing completed flag -> must save
+      const changedCompleted = JSON.parse(JSON.stringify(sameDataNewTimestamps));
+      changedCompleted.termsArchive['Y1-P1'].completed = true;
+      const r3 = saveRotatingAutoBackup(tmpDir, JSON.stringify(changedCompleted), '2026-12-18');
+      assert.equal(r3.saved, true);
+      assert.equal(r3.skippedDuplicate, false);
+
+      // Changing a grade -> must save
+      const changedGrade = JSON.parse(JSON.stringify(changedCompleted));
+      changedGrade.termsArchive['Y1-P1'].grades['Álgebra'].items[0].grade = 8.2;
+      const r4 = saveRotatingAutoBackup(tmpDir, JSON.stringify(changedGrade), '2026-12-18');
+      assert.equal(r4.saved, true);
+      assert.equal(r4.skippedDuplicate, false);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

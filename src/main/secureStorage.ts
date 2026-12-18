@@ -110,12 +110,25 @@ function listAutoBackupFiles(backupsDir: string): Array<{ name: string; fullPath
 }
 
 function computeContentFingerprint(jsonContent: string): string {
-  // Ignore exportedAt timestamp when checking whether meaningful data changed
+  // Ignore volatile export/snapshot timestamps when checking whether meaningful data changed
   try {
     const parsed = JSON.parse(jsonContent);
     if (parsed && typeof parsed === 'object') {
-      const clone = { ...parsed };
+      const clone: Record<string, any> = { ...parsed };
       delete clone.exportedAt;
+      if (clone.termsArchive && typeof clone.termsArchive === 'object' && !Array.isArray(clone.termsArchive)) {
+        const normalizedArchive: Record<string, any> = {};
+        for (const [termKey, snap] of Object.entries(clone.termsArchive)) {
+          if (snap && typeof snap === 'object' && !Array.isArray(snap)) {
+            const snapClone: Record<string, any> = { ...(snap as Record<string, any>) };
+            delete snapClone.savedAt;
+            normalizedArchive[termKey] = snapClone;
+          } else {
+            normalizedArchive[termKey] = snap;
+          }
+        }
+        clone.termsArchive = normalizedArchive;
+      }
       return crypto.createHash('sha256').update(JSON.stringify(clone)).digest('hex');
     }
   } catch (_) {}
