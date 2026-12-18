@@ -4,7 +4,14 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
-import { parseGradeInputValue } from '../shared/gradesCalculator';
+import {
+  parseGradeInputValue,
+  calculateAccumulatedScore,
+  calculateTargetRequiredGrade,
+  calculateScenarioSimulation,
+  evaluateCutoffs,
+  groupGradeItems
+} from '../shared/gradesCalculator';
 import {
   parsePaletteInput,
   buildCustomPalette,
@@ -956,6 +963,72 @@ describe('27. Cursa v1.2 Improvements Verification Suite', () => {
       assert.ok(prevContent.includes('Entry 0'));
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('OPT-04: precomputed context yields bit-for-bit identical results across complex cutoffs, bonuses, and simulations', () => {
+    const scenarios = [
+      {
+        minFinal: 4.5,
+        blockCutoffs: { 'Exámenes': 4.0, 'Prácticas': 5.0 },
+        blockRules: {
+          'Exámenes': { minGradeRequired: 4.0 },
+          'Prácticas': { minGradeRequired: 5.0, weightCap: 40 }
+        },
+        items: [
+          { id: 'e1', name: 'Parcial 1', weight: 25, grade: 6.2, category: 'Exámenes', minGradeRequired: 4.0 },
+          { id: 'e2', name: 'Final', weight: 35, grade: null, category: 'Exámenes', minGradeRequired: 4.5 },
+          { id: 'p1', name: 'Práctica 1', weight: 20, grade: 7.8, category: 'Prácticas' },
+          { id: 'p2', name: 'Práctica 2', weight: 20, grade: null, category: 'Prácticas' },
+          { id: 'b1', name: 'Bonus Clase', weight: 5, grade: 9.0, category: 'Prácticas', isBonus: true }
+        ]
+      },
+      {
+        minFinal: 5.0,
+        blockCutoffs: { 'Exámenes': 5.0 },
+        blockRules: { 'Exámenes': { minGradeRequired: 5.0 } },
+        items: [
+          { id: 'a1', name: 'Parcial 1', weight: 50, grade: 2.0, category: 'Exámenes' },
+          { id: 'a2', name: 'Parcial 2', weight: 50, grade: 3.0, category: 'Exámenes' }
+        ]
+      },
+      {
+        minFinal: null,
+        blockCutoffs: undefined,
+        blockRules: undefined,
+        items: Array.from({ length: 45 }, (_, i) => ({
+          id: `it_${i}`,
+          name: `Hito ${i + 1}`,
+          weight: +(100 / 45).toFixed(2),
+          grade: i < 25 ? +(4 + (i % 6)).toFixed(1) : null,
+          category: i % 3 === 0 ? 'Exámenes' : i % 3 === 1 ? 'Prácticas' : 'Laboratorio'
+        }))
+      }
+    ];
+
+    for (const sc of scenarios) {
+      const acc = calculateAccumulatedScore(sc.items as any, sc.blockRules as any);
+      const groups = groupGradeItems(sc.items as any, sc.blockCutoffs as any, sc.blockRules as any);
+      const cutoffDiagnostics = evaluateCutoffs(
+        sc.items as any,
+        sc.minFinal,
+        sc.blockCutoffs as any,
+        undefined,
+        null,
+        sc.blockRules as any,
+        groups
+      );
+      const precomputed = { accumulated: acc, groups, cutoffDiagnostics };
+
+      for (const target of [5.0, 7.0, 8.35, 9.0, 10.0]) {
+        const baseline = calculateTargetRequiredGrade(sc.items as any, target, sc.minFinal, sc.blockCutoffs as any, sc.blockRules as any);
+        const optimized = calculateTargetRequiredGrade(sc.items as any, target, sc.minFinal, sc.blockCutoffs as any, sc.blockRules as any, precomputed);
+        assert.deepStrictEqual(optimized, baseline);
+      }
+
+      const simBase = calculateScenarioSimulation(sc.items as any, { e2: 6.5 }, 7.2, sc.minFinal, sc.blockCutoffs as any, sc.blockRules as any);
+      const simOpt = calculateScenarioSimulation(sc.items as any, { e2: 6.5 }, 7.2, sc.minFinal, sc.blockCutoffs as any, sc.blockRules as any, groups);
+      assert.deepStrictEqual(simOpt, simBase);
     }
   });
 });

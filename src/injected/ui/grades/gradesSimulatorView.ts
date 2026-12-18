@@ -17,6 +17,7 @@ import {
   calculateTargetRequiredGrade,
   calculateTermSummary,
   evaluateBonusItemStatus,
+  evaluateCutoffs,
   groupGradeItems,
   normalizeWeightsTo100,
   parseGradeInputValue,
@@ -417,33 +418,48 @@ export class GradesSimulatorView {
     const subjColor = adapter.findSubjectColor(this.activeSubject, colorMap);
 
     const acc = calculateAccumulatedScore(config.items, config.blockRules);
+    const groups = groupGradeItems(config.items, config.blockCutoffs, config.blockRules);
+    const cutoffDiagnostics = evaluateCutoffs(
+      config.items,
+      config.minFinalGradeRequired,
+      config.blockCutoffs,
+      undefined,
+      null,
+      config.blockRules,
+      groups
+    );
+    const precomputed = { accumulated: acc, groups, cutoffDiagnostics };
     const target5 = calculateTargetRequiredGrade(
       config.items,
       5.0,
       config.minFinalGradeRequired,
       config.blockCutoffs,
-      config.blockRules
+      config.blockRules,
+      precomputed
     );
     const target7 = calculateTargetRequiredGrade(
       config.items,
       7.0,
       config.minFinalGradeRequired,
       config.blockCutoffs,
-      config.blockRules
+      config.blockRules,
+      precomputed
     );
     const target9 = calculateTargetRequiredGrade(
       config.items,
       9.0,
       config.minFinalGradeRequired,
       config.blockCutoffs,
-      config.blockRules
+      config.blockRules,
+      precomputed
     );
     const targetCustom = calculateTargetRequiredGrade(
       config.items,
       this.customTarget,
       config.minFinalGradeRequired,
       config.blockCutoffs,
-      config.blockRules
+      config.blockRules,
+      precomputed
     );
     const simResult = calculateScenarioSimulation(
       config.items,
@@ -451,10 +467,10 @@ export class GradesSimulatorView {
       this.fallbackSimScore,
       config.minFinalGradeRequired,
       config.blockCutoffs,
-      config.blockRules
+      config.blockRules,
+      groups
     );
 
-    const groups = groupGradeItems(config.items, config.blockCutoffs, config.blockRules);
     if (this.expandedGroups.size === 0 && groups.length > 0) {
       groups.forEach((g) => this.expandedGroups.add(g.id));
     }
@@ -1254,15 +1270,27 @@ export class GradesSimulatorView {
     if (!this.containerEl || !this.currentConfig) return;
     const config = this.currentConfig;
     const acc = calculateAccumulatedScore(config.items, config.blockRules);
-    const target5 = calculateTargetRequiredGrade(config.items, 5.0, config.minFinalGradeRequired, config.blockCutoffs, config.blockRules);
-    const target7 = calculateTargetRequiredGrade(config.items, 7.0, config.minFinalGradeRequired, config.blockCutoffs, config.blockRules);
-    const target9 = calculateTargetRequiredGrade(config.items, 9.0, config.minFinalGradeRequired, config.blockCutoffs, config.blockRules);
+    const groups = groupGradeItems(config.items, config.blockCutoffs, config.blockRules);
+    const cutoffDiagnostics = evaluateCutoffs(
+      config.items,
+      config.minFinalGradeRequired,
+      config.blockCutoffs,
+      undefined,
+      null,
+      config.blockRules,
+      groups
+    );
+    const precomputed = { accumulated: acc, groups, cutoffDiagnostics };
+    const target5 = calculateTargetRequiredGrade(config.items, 5.0, config.minFinalGradeRequired, config.blockCutoffs, config.blockRules, precomputed);
+    const target7 = calculateTargetRequiredGrade(config.items, 7.0, config.minFinalGradeRequired, config.blockCutoffs, config.blockRules, precomputed);
+    const target9 = calculateTargetRequiredGrade(config.items, 9.0, config.minFinalGradeRequired, config.blockCutoffs, config.blockRules, precomputed);
     const targetCustom = calculateTargetRequiredGrade(
       config.items,
       this.customTarget,
       config.minFinalGradeRequired,
       config.blockCutoffs,
-      config.blockRules
+      config.blockRules,
+      precomputed
     );
     const simResult = calculateScenarioSimulation(
       config.items,
@@ -1270,9 +1298,9 @@ export class GradesSimulatorView {
       this.fallbackSimScore,
       config.minFinalGradeRequired,
       config.blockCutoffs,
-      config.blockRules
+      config.blockRules,
+      groups
     );
-    const groups = groupGradeItems(config.items, config.blockCutoffs, config.blockRules);
     const isSum100 = Math.abs(acc.totalWeight - 100) < 0.05;
 
     const activeId = document.activeElement?.id || '';
