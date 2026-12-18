@@ -479,4 +479,79 @@ describe('27. Cursa v1.2 Improvements Verification Suite', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('OPT-08a: chipPollInterval skips work while document.hidden and refreshes immediately on visibilitychange', () => {
+    const prevDoc = (globalThis as any).document;
+    const prevWin = (globalThis as any).window;
+    const prevSetInterval = globalThis.setInterval;
+    const prevClearInterval = globalThis.clearInterval;
+
+    let hiddenFlag = false;
+    const pollCbs: Array<() => void> = [];
+    const docListeners = new Map<string, Set<() => void>>();
+
+    try {
+      (globalThis as any).document = {
+        get hidden() { return hiddenFlag; },
+        head: { appendChild: () => {} },
+        body: { setAttribute: () => {}, appendChild: () => {} },
+        getElementById: () => null,
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        createElement: () => ({ id: '', style: {}, setAttribute: () => {}, appendChild: () => {}, remove: () => {} }),
+        addEventListener: (ev: string, fn: () => void) => {
+          if (!docListeners.has(ev)) docListeners.set(ev, new Set());
+          docListeners.get(ev)!.add(fn);
+        },
+        removeEventListener: (ev: string, fn: () => void) => {
+          docListeners.get(ev)?.delete(fn);
+        }
+      };
+      (globalThis as any).window = {
+        location: { pathname: '/calendar/u/0/r', href: 'https://calendar.google.com/calendar/u/0/r' },
+        getComputedStyle: () => ({ backgroundColor: 'rgb(255,255,255)' })
+      };
+      (globalThis as any).setInterval = (fn: () => void) => {
+        pollCbs.push(fn);
+        return 123 as any;
+      };
+      (globalThis as any).clearInterval = () => {};
+
+      const adapter = GoogleCalendarAdapter.getInstance();
+      let enhanceCalls = 0;
+      const origEnhance = adapter.enhanceAcademicChips.bind(adapter);
+      (adapter as any).enhanceAcademicChips = () => { enhanceCalls++; };
+      (adapter as any).renderCalendarHealthBanner = () => {};
+      (adapter as any).setupObserver = () => {};
+
+      adapter.init();
+      const baseCalls = enhanceCalls;
+      assert.equal(pollCbs.length, 1);
+
+      // Visible tick runs
+      hiddenFlag = false;
+      pollCbs[0]();
+      assert.equal(enhanceCalls, baseCalls + 1);
+
+      // Hidden tick skips
+      hiddenFlag = true;
+      pollCbs[0]();
+      assert.equal(enhanceCalls, baseCalls + 1);
+
+      // Restoring visibility refreshes immediately
+      hiddenFlag = false;
+      for (const fn of docListeners.get('visibilitychange') || []) fn();
+      assert.equal(enhanceCalls, baseCalls + 2);
+
+      // Destroy cleans up visibilitychange listener
+      (adapter as any).enhanceAcademicChips = origEnhance;
+      adapter.destroy();
+      assert.equal(docListeners.get('visibilitychange')?.size || 0, 0);
+    } finally {
+      (globalThis as any).document = prevDoc;
+      (globalThis as any).window = prevWin;
+      globalThis.setInterval = prevSetInterval;
+      globalThis.clearInterval = prevClearInterval;
+    }
+  });
 });

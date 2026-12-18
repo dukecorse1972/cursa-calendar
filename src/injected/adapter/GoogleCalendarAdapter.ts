@@ -23,6 +23,7 @@ export class GoogleCalendarAdapter {
   private deletedEventIds: Set<string> = new Set();
   private deletedEventRecords: Map<string, DeletedEventRecord> = new Map();
   private selectionListener: (() => void) | null = null;
+  private visibilityListener: (() => void) | null = null;
   private lastCreateUsedPrimaryFallback: boolean = false;
   private lastOperationWarning: string | null = null;
 
@@ -79,9 +80,19 @@ export class GoogleCalendarAdapter {
     this.consumePendingToast();
     if (!this.chipPollInterval && typeof window !== 'undefined') {
       this.chipPollInterval = setInterval(() => {
+        if (typeof document !== 'undefined' && document.hidden) return;
         this.enhanceAcademicChips();
         this.renderCalendarHealthBanner();
       }, 3000);
+    }
+    if (!this.visibilityListener && typeof document !== 'undefined') {
+      this.visibilityListener = () => {
+        if (!document.hidden) {
+          this.enhanceAcademicChips();
+          this.renderCalendarHealthBanner();
+        }
+      };
+      document.addEventListener('visibilitychange', this.visibilityListener);
     }
   }
 
@@ -1735,6 +1746,10 @@ export class GoogleCalendarAdapter {
     if (this.selectionListener && typeof document !== 'undefined') {
       document.removeEventListener('selectionchange', this.selectionListener);
       this.selectionListener = null;
+    }
+    if (this.visibilityListener && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.visibilityListener);
+      this.visibilityListener = null;
     }
     if (this.chipPollInterval) {
       clearInterval(this.chipPollInterval);
