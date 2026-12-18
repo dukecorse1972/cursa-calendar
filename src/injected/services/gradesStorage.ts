@@ -32,24 +32,9 @@ export function deleteSubjectGrades(subjectName: string, skipArchiveSync: boolea
   if (!subjectName) return;
   const cleanName = subjectName.toLowerCase().trim();
   const key = `${GRADES_STORAGE_PREFIX}${cleanName}`;
-  
-  // 1. Remove isolated item properly (both account-isolated and global fallback)
-  removeIsolatedItem(key);
 
-  // 2. Sweep any remaining keys in localStorage matching this subject
-  if (typeof localStorage !== 'undefined') {
-    try {
-      localStorage.removeItem(key);
-      const toRemove: string[] = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (k && (k.includes(`subject_grades_${cleanName}`) || k.endsWith(`grades_${cleanName}`))) {
-          toRemove.push(k);
-        }
-      }
-      toRemove.forEach((k) => localStorage.removeItem(k));
-    } catch (_) {}
-  }
+  // Remove only the active account's isolated key (and legacy key solely if owned by this account)
+  removeIsolatedItem(key);
 
   if (!skipArchiveSync) {
     syncActiveTermGradesInArchive();

@@ -31,7 +31,7 @@ import {
 } from '../main/secureStorage';
 import { buildUnifiedEditEventScript, buildDeleteEventWindowScript } from '../main/gcalAutomation';
 import { GoogleCalendarAdapter } from '../injected/adapter/GoogleCalendarAdapter';
-import { pushSubjectGradesVersion, getSubjectGradesHistory } from '../injected/services/gradesStorage';
+import { pushSubjectGradesVersion, getSubjectGradesHistory, saveSubjectGrades, getSubjectGrades, deleteSubjectGrades } from '../injected/services/gradesStorage';
 import { getIsolatedItem, setIsolatedItem, removeIsolatedItem } from '../injected/utils/storage';
 import { parseAcademicDateString } from '../injected/utils/dateParsers';
 import { sanitizeLogLine, createRotatingFileLogSink } from '../main/fileLogger';
@@ -1093,6 +1093,57 @@ describe('27. Cursa v1.2 Improvements Verification Suite', () => {
       (globalThis as any).localStorage = prevLocal;
       (globalThis as any).window = prevWin;
       (globalThis as any).document = prevDoc;
+    }
+  });
+
+  it('OPT-11b: deleteSubjectGrades only deletes grades for the active account and never touches other accounts', () => {
+    const store = new Map<string, string>();
+    const prevLocal = (globalThis as any).localStorage;
+    const prevDoc = (globalThis as any).document;
+    const prevWin = (globalThis as any).window;
+    let activeEmail = 'alice@uni.test';
+
+    try {
+      (globalThis as any).localStorage = {
+        getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+        setItem: (k: string, v: string) => store.set(k, String(v)),
+        removeItem: (k: string) => store.delete(k),
+        clear: () => store.clear(),
+        key: (i: number) => Array.from(store.keys())[i] ?? null,
+        get length() { return store.size; }
+      };
+      (globalThis as any).document = {
+        querySelector: () => ({ getAttribute: (a: string) => (a === 'data-email' ? activeEmail : null) })
+      };
+      (globalThis as any).window = { location: { pathname: '/calendar/u/0/r' } };
+
+      const makeCfg = (grade: number) => ({
+        subjectName: 'Cálculo',
+        credits: 6,
+        minFinalGradeRequired: 5,
+        items: [{ id: '1', name: 'Final', weight: 100, grade }],
+        updatedAt: Date.now()
+      });
+
+      activeEmail = 'alice@uni.test';
+      saveSubjectGrades(makeCfg(9.1) as any, true);
+
+      activeEmail = 'bob@uni.test';
+      saveSubjectGrades(makeCfg(6.4) as any, true);
+
+      // Delete Cálculo in Bob's account
+      deleteSubjectGrades('Cálculo', true);
+      assert.equal(getSubjectGrades('Cálculo'), null);
+
+      // Alice's Cálculo must remain 100% untouched
+      activeEmail = 'alice@uni.test';
+      const aliceCfg = getSubjectGrades('Cálculo');
+      assert.ok(aliceCfg);
+      assert.equal(aliceCfg!.items[0].grade, 9.1);
+    } finally {
+      (globalThis as any).localStorage = prevLocal;
+      (globalThis as any).document = prevDoc;
+      (globalThis as any).window = prevWin;
     }
   });
 });
