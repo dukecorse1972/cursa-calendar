@@ -270,6 +270,9 @@ export class AcademicPanel {
   }
 
   public mountInTopHeader(): boolean {
+    if (this.headerTabsContainer && this.headerTabsContainer.isConnected) {
+      return true;
+    }
     const target = this.findHeaderMountTarget();
     if (!target || !target.container) return false;
 
@@ -543,10 +546,39 @@ export class AcademicPanel {
   private setupObservation(): void {
     if (this.observer) return;
 
+    const CURSA_SELF_CONTAINERS =
+      '#cursa-grades-view-overlay, #cursa-grades-chat-modal-overlay, #cursa-onboarding-overlay, #gcal-academic-creator-overlay, #gcal-academic-detail-overlay, #gcal-header-academic-tabs, #cursa-brand-dropdown-menu, #cursa-cal-diag-banner, .custom-academic-container';
+
     const startObserving = () => {
       if (!document.body || this.observer) return;
-      this.observer = new MutationObserver(() => {
+      this.observer = new MutationObserver((mutations) => {
         if (this.observerDebounceTimer) return;
+
+        const tabsDetached = !this.headerTabsContainer || !this.headerTabsContainer.isConnected;
+        let hasRelevantMutation = tabsDetached;
+        if (!hasRelevantMutation) {
+          for (const m of mutations) {
+            if (m.addedNodes.length === 0 && m.removedNodes.length === 0) continue;
+            const targetEl = m.target instanceof Element ? m.target : m.target?.parentElement;
+            if (targetEl && typeof targetEl.closest === 'function' && targetEl.closest(CURSA_SELF_CONTAINERS)) {
+              continue;
+            }
+            for (const node of Array.from(m.addedNodes)) {
+              if (node instanceof Element) {
+                if (
+                  node.matches?.('[role="menu"], .JPdR6b, .goog-menu, header, [role="banner"]') ||
+                  node.querySelector?.('[role="menu"], .JPdR6b, .goog-menu')
+                ) {
+                  hasRelevantMutation = true;
+                  break;
+                }
+              }
+            }
+            if (hasRelevantMutation) break;
+          }
+        }
+        if (!hasRelevantMutation) return;
+
         this.observerDebounceTimer = setTimeout(() => {
           this.observerDebounceTimer = null;
           this.mountInTopHeader();
