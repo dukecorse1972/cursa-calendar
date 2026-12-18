@@ -1147,12 +1147,38 @@ describe('27. Cursa v1.2 Improvements Verification Suite', () => {
     }
   });
 
-  it('OPT-12c: buildCheckCalendarExistsScript scopes search to .XXcuqd sidebar rows when present with safe fallback', () => {
+  it('OPT-12c: buildCheckCalendarExistsScript uses .XXcuqd fast-path and falls back to full DOM to prevent false negatives', () => {
     const script = buildCheckCalendarExistsScript('Exámenes');
-    // Must be syntactically valid JS
-    new Function(script);
-    assert.ok(script.includes('.XXcuqd'));
-    assert.ok(script.includes('document.querySelectorAll'));
+    const fn = new Function('document', `return ${script};`);
+
+    const makeEl = (text: string) => ({
+      textContent: text,
+      getAttribute: () => null,
+      querySelectorAll: () => []
+    });
+
+    // Case 1: Found in .XXcuqd fast-path -> must NOT trigger full-DOM query
+    let fullDomQueries = 0;
+    const docFast = {
+      querySelectorAll: (sel: string) => {
+        if (sel === '.XXcuqd') return [makeEl('Exámenes')];
+        fullDomQueries++;
+        return [];
+      }
+    };
+    assert.equal(fn(docFast), true);
+    assert.equal(fullDomQueries, 0);
+
+    // Case 2: .XXcuqd rows exist but target is outside .XXcuqd -> must fall back and still return true (no false negative)
+    const docFallback = {
+      querySelectorAll: (sel: string) => {
+        if (sel === '.XXcuqd') return [makeEl('Personal')];
+        fullDomQueries++;
+        return [makeEl('Exámenes')];
+      }
+    };
+    assert.equal(fn(docFallback), true);
+    assert.equal(fullDomQueries, 1);
   });
 
   it('OPT-15a: injectCleanLayoutStyles and applyDeletedEventsCss skip rewriting identical CSS content', () => {

@@ -541,7 +541,6 @@ export function buildCheckCalendarExistsScript(calName: string): string {
           if (matchesTarget(el)) return true;
         }
       }
-      return false;
     }
     const items = Array.from(document.querySelectorAll('span, div[title], [role="checkbox"], [role="treeitem"]'));
     return items.some(matchesTarget);
