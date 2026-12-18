@@ -25,6 +25,7 @@ export function createRotatingFileLogSink(
   const activeLogPath = path.join(logsDir, 'cursa.log');
   const prevLogPath = path.join(logsDir, 'cursa.prev.log');
   let dirReady = false;
+  let currentSizeBytes: number | null = null;
 
   return (line: string) => {
     try {
@@ -32,18 +33,26 @@ export function createRotatingFileLogSink(
         fs.mkdirSync(logsDir, { recursive: true });
         dirReady = true;
       }
-      if (fs.existsSync(activeLogPath)) {
-        const stat = fs.statSync(activeLogPath);
-        if (stat.size >= maxBytes) {
-          try {
-            if (fs.existsSync(prevLogPath)) fs.unlinkSync(prevLogPath);
-            fs.renameSync(activeLogPath, prevLogPath);
-          } catch (_) {}
+      if (currentSizeBytes === null) {
+        try {
+          currentSizeBytes = fs.statSync(activeLogPath).size;
+        } catch {
+          currentSizeBytes = 0;
         }
       }
-      fs.appendFileSync(activeLogPath, sanitizeLogLine(line) + '\n', 'utf8');
+      if (currentSizeBytes >= maxBytes) {
+        try {
+          if (fs.existsSync(prevLogPath)) fs.unlinkSync(prevLogPath);
+          if (fs.existsSync(activeLogPath)) fs.renameSync(activeLogPath, prevLogPath);
+        } catch (_) {}
+        currentSizeBytes = 0;
+      }
+      const payload = sanitizeLogLine(line) + '\n';
+      fs.appendFileSync(activeLogPath, payload, 'utf8');
+      currentSizeBytes += Buffer.byteLength(payload, 'utf8');
     } catch (_) {
-      // Never crash the app due to logging I/O failures
+      // Reset size cache on I/O failure so next write re-syncs from disk
+      currentSizeBytes = null;
     }
   };
 }

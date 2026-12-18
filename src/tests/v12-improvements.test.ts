@@ -938,4 +938,24 @@ describe('27. Cursa v1.2 Improvements Verification Suite', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('OPT-10b: rotating file logger tracks size accurately and rotates without losing log entries', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cursa-opt10b-'));
+    try {
+      const sink = createRotatingFileLogSink(tmpDir, 120);
+      for (let i = 0; i < 6; i++) {
+        sink(`Entry ${i}: ${'x'.repeat(30)}`);
+      }
+      const activePath = path.join(tmpDir, 'cursa.log');
+      const prevPath = path.join(tmpDir, 'cursa.prev.log');
+      assert.equal(fs.existsSync(activePath), true);
+      assert.equal(fs.existsSync(prevPath), true);
+      const activeContent = fs.readFileSync(activePath, 'utf8');
+      const prevContent = fs.readFileSync(prevPath, 'utf8');
+      assert.ok(activeContent.includes('Entry 5'));
+      assert.ok(prevContent.includes('Entry 0'));
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

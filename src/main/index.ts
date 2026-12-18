@@ -19,8 +19,6 @@ if (fs.existsSync(legacyUserData1)) {
   persistentUserData = legacyUserData2;
 }
 app.setPath('userData', persistentUserData);
-logger.setSink(createRotatingFileLogSink(path.join(persistentUserData, 'logs')));
-logger.info('App', 'Application starting (Cursa Desktop v' + app.getVersion() + ')');
 
 process.on('uncaughtException', (err) => {
   logger.error('MainProcess', 'Uncaught exception: ' + (err?.message || String(err)));
@@ -49,6 +47,9 @@ const gotTheLock = app.requestSingleInstanceLock();
 if (!gotTheLock) {
   app.quit();
 } else {
+  logger.setSink(createRotatingFileLogSink(path.join(persistentUserData, 'logs')));
+  logger.info('App', 'Application starting (Cursa Desktop v' + app.getVersion() + ')');
+
   app.on('second-instance', () => {
     const mainWindow = getMainWindow();
     if (mainWindow) {
