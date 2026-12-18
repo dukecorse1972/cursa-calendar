@@ -14,12 +14,27 @@ export function setupSession(): Session {
 
   // Ensure request headers do not leak Electron or contradictory Client Hints
   ses.webRequest.onBeforeSendHeaders((details, callback) => {
-    const requestHeaders = { ...details.requestHeaders };
+    const orig = details.requestHeaders;
+    const needsUa = orig['User-Agent'] !== DESKTOP_USER_AGENT;
+    const hasClientHints =
+      'sec-ch-ua' in orig ||
+      'sec-ch-ua-mobile' in orig ||
+      'sec-ch-ua-platform' in orig;
 
-    requestHeaders['User-Agent'] = DESKTOP_USER_AGENT;
-    delete requestHeaders['sec-ch-ua'];
-    delete requestHeaders['sec-ch-ua-mobile'];
-    delete requestHeaders['sec-ch-ua-platform'];
+    if (!needsUa && !hasClientHints) {
+      callback({ cancel: false });
+      return;
+    }
+
+    const requestHeaders = { ...orig };
+    if (needsUa) {
+      requestHeaders['User-Agent'] = DESKTOP_USER_AGENT;
+    }
+    if (hasClientHints) {
+      delete requestHeaders['sec-ch-ua'];
+      delete requestHeaders['sec-ch-ua-mobile'];
+      delete requestHeaders['sec-ch-ua-platform'];
+    }
 
     callback({ requestHeaders });
   });
